@@ -178,12 +178,7 @@ public static class TerrainTools
         var changed = 0;
         CommitHeights( session, terrain, $"Terrain {mode}", brush.Region, () => changed = brush.ForEach( ( i, _, _, t ) =>
         {
-            var weight = strength * falloff switch
-            {
-                Falloff.Smooth => 1f - t * t * (3f - 2f * t),
-                Falloff.None => 1f,
-                _ => 1f - t
-            };
+            var weight = strength * FalloffWeight( falloff, t );
 
             var current = HeightOf( terrain, map[i] );
             var target = mode switch
