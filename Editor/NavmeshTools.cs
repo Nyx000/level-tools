@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Editor;
 using Editor.Mcp;
 using Sandbox;
+using Sandbox.Engine.Resources;
 using Sandbox.Navigation;
 using static LevelTools.McpHelpers;
 
@@ -98,16 +99,19 @@ public static class NavmeshTools
     /// <summary>
     /// Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder
     /// between two points near the navmesh. The object sits at the midpoint. The user can undo this.
-    /// Returns the new object's id.
+    /// Returns the new object's id and its link type.
     /// </summary>
     /// <param name="start">Link start in world space as 'x,y,z'.</param>
     /// <param name="end">Link end in world space as 'x,y,z'.</param>
     /// <param name="bidirectional">Whether agents can traverse end to start too. Unset keeps the component default.</param>
     /// <param name="name">Name for the new object.</param>
+    /// <param name="type">The engine link type agents and animation pick the crossing by: jump, drop, ladder, climb, crawl, interact or teleport. Empty leaves a plain link that every agent takes.</param>
     [McpTool( "navmesh_create_link" )]
-    public static object CreateLink( Vector3 start, Vector3 end, bool? bidirectional = null, string name = "NavMesh Link" )
+    public static object CreateLink( Vector3 start, Vector3 end, bool? bidirectional = null, string name = "NavMesh Link", string type = "" )
     {
         RequireFinite( "start and end", start.x, start.y, start.z, end.x, end.y, end.z );
+        // Resolved before anything is created, so a refused type leaves no object or undo step behind
+        var linkType = string.IsNullOrWhiteSpace( type ) ? default : LinkTypeNamed( type );
         var session = ActiveSession();
         var midpoint = (start + end) / 2f;
 
@@ -122,8 +126,29 @@ public static class NavmeshTools
         link.LocalStartPosition = start - midpoint;
         link.LocalEndPosition = end - midpoint;
         if ( bidirectional is { } bd ) link.IsBiDirectional = bd;
+        if ( linkType.Type is not null ) link.Type = linkType.Type;
 
-        return new { Id = go.Id, Name = go.Name, Position = go.WorldPosition, Start = start, End = end, Bidirectional = link.IsBiDirectional };
+        return new { Id = go.Id, Name = go.Name, Position = go.WorldPosition, Start = start, End = end, Bidirectional = link.IsBiDirectional,
+            Type = link.Type is null ? null : linkType.Name };
+    }
+
+    // The types the engine ships; a game's own .navlink types aren't offered. Read at call time because each
+    // static is a ResourceLibrary lookup that can come back null.
+    private static readonly (string Name, Func<NavMeshLinkType> Get)[] LinkTypes =
+    [
+        ("Jump", () => NavMeshLinkType.Jump), ("Drop", () => NavMeshLinkType.Drop), ("Ladder", () => NavMeshLinkType.Ladder),
+        ("Climb", () => NavMeshLinkType.Climb), ("Crawl", () => NavMeshLinkType.Crawl), ("Interact", () => NavMeshLinkType.Interact),
+        ("Teleport", () => NavMeshLinkType.Teleport)
+    ];
+
+    private static (string Name, NavMeshLinkType Type) LinkTypeNamed( string type )
+    {
+        var match = LinkTypes.FirstOrDefault( t => t.Name.Equals( type.Trim(), StringComparison.OrdinalIgnoreCase ) );
+
+        if ( match.Name is null )
+            throw new Exception( $"'{type}' isn't a link type - use jump, drop, ladder, climb, crawl, interact or teleport" );
+
+        return (match.Name, match.Get() ?? throw new Exception( $"The engine's {match.Name} link type (navigation/{match.Name.ToLowerInvariant()}.navlink) isn't loaded" ));
     }
 
     /// <summary>
