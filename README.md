@@ -1,0 +1,127 @@
+# Level Tools
+
+Level Tools is an s&box editor library that adds 66 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, and the project's collision rules. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
+
+## Why not just `run_csharp`?
+
+The editor's own MCP server already lets an agent run arbitrary C# with `run_csharp`, which can reach every one of these systems. Level Tools exists because that route has three gaps:
+
+- **Undo.** Scene edits go through the editor's undo system, so the person working with the agent can step back through each change with Ctrl+Z. Code run through `run_csharp` creates no undo steps. The tools that can't be undone, such as those that write files (a prefab, a heightmap, the collision config), say so in their description and in the Undo column below, and the file writers say what they replaced.
+- **Validation.** Inputs are checked before anything changes: NaN and infinite numbers, paths that escape the project, sizes of zero, tags with spaces, a prefab break on a nested instance. Each refusal says what to do instead, which an agent can act on.
+- **Discoverable schemas.** Every tool has a typed signature and a description, so an agent finds the right tool with `search_tools` and `describe_toolset` instead of guessing engine APIs.
+
+## Install
+
+1. In the s&box editor, open the **Library Manager**, find **Level Tools** and add it to your project.
+2. **Restart the editor.** (`install_package` does not install libraries.)
+3. Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace` and `project` toolsets.
+
+Library tools are not listed in the MCP `tools/list`, so an agent reaches them through `search_tools`, `describe_toolset` and `call_tool`, as with any library's tools.
+
+## Tested engine build
+
+**26.11.24a.** Each engine release can change the APIs these tools use. If an update breaks the library's compile, the whole project stops hotloading until the library is updated or removed, so check this line before updating the engine on a project you care about.
+
+## Tools
+
+Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"x,y,z"`. Objects are identified by the GUIDs that `scene_tree` and `find_game_objects` return.
+
+### Terrain
+
+| Tool | What it does | Undo |
+|---|---|---|
+| `terrain_add_material` | Add a terrain material (.tmat) to a terrain's material list. | yes |
+| `terrain_blend_materials` | Set a two-material blend over a circle: a base material, an overlay material and how much of the overlay shows. | yes |
+| `terrain_clear_clutter` | Remove every object a ClutterComponent has scattered. | no |
+| `terrain_create` | Create a game object with a flat Terrain whose data is embedded in the scene, as adding a Terrain in the editor does. | yes |
+| `terrain_erode` | Hydraulic erosion over the whole heightmap: simulated water droplets carve channels and deposit sediment downhill (Hans Theobald Beyer's particle method). | yes |
+| `terrain_export_heightmap` | Write the heightmap to a file in the project, replacing any file already there - this cannot be undone. | no (writes a file) |
+| `terrain_get_height` | The terrain height at a world position, from the heightmap texel under it. | read only |
+| `terrain_get_height_region` | Sample a square grid of terrain heights centred on a position, with the lowest, highest and average. | read only |
+| `terrain_get_info` | A terrain's size, maximum height, resolution, clipmap settings, the range of heights it holds, and its materials with the index each one paints with. | read only |
+| `terrain_get_material_at` | The materials at a world position: the base and overlay material with their indices, the blend between them (0 all base, 1 all overlay), which one dominates, and whether the spot is a hole. | read only |
+| `terrain_import_heightmap` | Replace the whole heightmap from a file in the project. | yes |
+| `terrain_noise` | Fill the whole heightmap with fractal Perlin noise. | yes |
+| `terrain_paint_material` | Paint one material solidly over a circle, replacing whatever base, overlay and blend were there. | yes |
+| `terrain_regenerate_clutter` | Regenerate the objects a ClutterComponent scatters. | no |
+| `terrain_remove_material` | Remove a material from a terrain's list. | yes |
+| `terrain_set_height` | Sculpt a circle of the heightmap. | yes |
+| `terrain_set_hole` | Cut a hole through the terrain over a circle, or fill one back in. | yes |
+| `terrain_stamp` | Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or Plateau, or a Ridge or Valley line turned by angle. | yes |
+
+### Mesh
+
+| Tool | What it does | Undo |
+|---|---|---|
+| `mesh_add_face` | Add a face through existing vertices, such as to close a hole left by mesh_remove_faces. | yes |
+| `mesh_bevel_edges` | Round off edges: replace each with a band of faces cut distance back into its neighbours. | yes |
+| `mesh_bevel_vertices` | Cut corners off: replace each vertex with a small face whose corners sit distance along each edge that met there. | yes |
+| `mesh_bridge_edges` | Join two open edges with a new face. | yes |
+| `mesh_clip_faces` | Cut faces along a plane in the object's local space, splitting every face it crosses. | yes |
+| `mesh_connect_vertices` | Split a face by adding an edge between two of its vertices. | yes |
+| `mesh_create_arch` | Create a game object with a closed arch MeshComponent: a half-ellipse band of the given thickness standing on the xy plane, open underneath, running through along y. | yes |
+| `mesh_create_block` | Create a game object with a box-shaped MeshComponent centred on position, set up as the editor's block tool does (static, mesh collision, textures aligned to the grid). | yes |
+| `mesh_create_cylinder` | Create a game object with a capped cylinder MeshComponent standing along z and centred on position. | yes |
+| `mesh_create_plane` | Create a game object with a single flat, upward-facing quad MeshComponent centred on position. | yes |
+| `mesh_create_wedge` | Create a game object with a wedge MeshComponent centred on position: a triangular prism with a flat base and a ridge along y at the top, like a roof. | yes |
+| `mesh_dissolve_edges` | Remove edges and merge the faces either side of each into one; vertices left in a straight line are removed too. | yes |
+| `mesh_extend_edges` | Grow new faces out of open edges, each extended amount units outward in the plane of its face - to widen a floor or continue a wall. | yes |
+| `mesh_extrude_faces` | Extrude faces: move them out and join them to where they were with new side faces. | yes |
+| `mesh_flip_faces` | Turn every face of the mesh inside out, reversing its normals - for a mesh that renders inside out or that should be seen from inside, like a room. | yes |
+| `mesh_get_info` | A mesh's faces, edges and vertices with the indices the other mesh tools take, plus its collision type and local bounds. | read only |
+| `mesh_quad_slice_faces` | Slice faces into a grid of cutsX by cutsY extra cuts, measured along each face's own corners. | yes |
+| `mesh_remove_faces` | Delete faces, leaving a hole with open edges. | yes |
+| `mesh_scale_mesh` | Scale the mesh's vertices about the object's origin, changing its geometry rather than the object's transform (set_game_object does that). | yes |
+| `mesh_set_face_material` | Paint faces with a material, recomputing their texture coordinates as the editor's material tool does. | yes |
+| `mesh_set_texture_params` | Change how a texture is projected onto faces: the U and V axes it runs along (world space), its offset in texels and its scale in units per texel. | yes |
+| `mesh_set_vertex_blend` | Set the blend weights of vertices, on every face corner that uses them - what the editor's vertex paint tool writes in Blend mode for materials that blend several layers. | yes |
+| `mesh_set_vertex_color` | Set the vertex colour of vertices, on every face corner that uses them. | yes |
+| `mesh_set_vertex_position` | Move one vertex to a new position in the object's local space; the faces using it follow. | yes |
+| `mesh_split_edges` | Cut the mesh open along edges: each edge becomes two open edges with vertices of their own, so the faces either side are no longer joined there. | yes |
+| `mesh_thicken_faces` | Give faces thickness: copies them amount units back along their normals and joins the copy to the original with side faces - a plane becomes a slab. | yes |
+
+### Navmesh
+
+| Tool | What it does | Undo |
+|---|---|---|
+| `navmesh_create_agent` | Add a NavMeshAgent - to an existing game object when id is given, otherwise to a new one. | yes |
+| `navmesh_create_area` | Create a game object with a NavMeshArea - a box volume that blocks the navmesh (the default) or marks it with an area definition. | yes |
+| `navmesh_create_link` | Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder between two points near the navmesh. | yes |
+| `navmesh_generate` | Build the active scene's whole navmesh from its static and keyframed colliders and wait for it to finish. | no |
+| `navmesh_generate_tile` | Queue navmesh tiles for rebuilding over the next frames - the tile at a position, or every tile overlapping a box. | no |
+| `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included. | read only |
+| `navmesh_query_path` | Find a path across the active scene's navmesh between two points, as an agent would walk it. | read only |
+| `navmesh_set_defer_generation` | Turn deferred navmesh generation on or off for the active scene. | yes |
+| `navmesh_unload_tile` | Remove navmesh tiles - the tile at a position, or every tile overlapping a box - to free memory in open worlds. | no |
+
+### Prefab
+
+| Tool | What it does | Undo |
+|---|---|---|
+| `prefab_apply` | Write an instance's overrides back into its prefab file, so every instance picks them up. | no (writes the prefab file) |
+| `prefab_break` | Unlink a prefab instance so it becomes ordinary game objects; prefabs nested inside it stay linked. | yes |
+| `prefab_create` | Save a game object and its children as a new prefab file, and turn the object into an instance of it. | scene yes, file no |
+| `prefab_get_instances` | List the prefab instances in the open scene - outermost instances only, so a prefab nested inside another instance is not counted. | read only |
+| `prefab_get_overrides` | Show how a prefab instance differs from its prefab: the properties overridden on each object and component, and the objects and components added to the instance. | read only |
+| `prefab_revert` | Throw away an instance's overrides on this object and everything under it, so it matches its prefab again. | yes |
+
+### Trace
+
+| Tool | What it does | Undo |
+|---|---|---|
+| `trace_box_cast` | Sweep a box from one point to another and report the first thing it touches - checks whether a footprint fits before placing something. | read only |
+| `trace_multi_ray` | Trace up to 256 rays with the same filters in one call; Results keep the input order. | read only |
+| `trace_ray` | Trace a ray through the open scene's physics and report the first thing it hits, with tag, object and trigger filters. | read only |
+| `trace_sample_grid` | Sample ground height on an evenly spaced grid by tracing straight down - for finding flat spots to place things or reading the shape of the ground. | read only |
+| `trace_sphere_cast` | Sweep a sphere from one point to another and report the first thing it touches - checks whether something of that size fits along a path. | read only |
+
+### Project
+
+| Tool | What it does | Undo |
+|---|---|---|
+| `project_get_collision` | Read the project's collision rules: each tag's default result and every tag pair's explicit result. | read only |
+| `project_set_collision_rule` | Set a collision rule and save it to ProjectSettings/Collision.config immediately. | no (returns the old value) |
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
