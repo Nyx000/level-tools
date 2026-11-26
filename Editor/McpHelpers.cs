@@ -46,6 +46,32 @@ internal static class McpHelpers
         throw new Exception( $"No game object {guid} in any open scene" );
     }
 
+    // Resolved before any object or undo step exists, so an unknown parent leaves nothing behind. The new
+    // object goes in the parent's scene, where its undo belongs.
+    internal static (SceneEditorSession Session, GameObject Parent) CreationTarget( string parent )
+    {
+        if ( string.IsNullOrWhiteSpace( parent ) )
+            return (ActiveSession(), null);
+
+        var go = FindByGuid( parent );
+        return (SessionOf( go ), go);
+    }
+
+    // Parented before the position is set, so position stays a world position with or without a parent
+    internal static GameObject CreateObject( string name, Vector3 position, GameObject parent )
+    {
+        var go = new GameObject( true, name );
+        if ( parent is not null ) go.SetParent( parent, true );
+        go.WorldPosition = position;
+        return go;
+    }
+
+    // A root object's parent is the scene itself
+    internal static Guid? ParentId( GameObject go )
+    {
+        return go.Parent is null or Scene ? null : go.Parent.Id;
+    }
+
     // Engine JSON accepts NaN and infinity, and every comparison with NaN is false, so no range check stops them
     internal static void RequireFinite( string name, params float[] values )
     {

@@ -98,12 +98,12 @@ internal static class MeshEdit
             history.Forward.Push( entry );
     }
 
-    internal static MeshComponent Create( string name, Vector3? position, string material, Vector3[] vertices, int[][] faces )
+    internal static MeshComponent Create( string name, Vector3? position, string material, Vector3[] vertices, int[][] faces, string parent )
     {
         if ( position is { } p )
             RequireFinite( "position", p.x, p.y, p.z );
 
-        var session = ActiveSession();
+        var (session, parentGo) = CreationTarget( parent );
         var mat = LoadMaterial( material );
 
         var mesh = new PolygonMesh();
@@ -117,8 +117,7 @@ internal static class MeshEdit
         using var undoScope = session.UndoScope( $"Create {name}" ).WithGameObjectCreations().Push();
 
         // The same setup as the editor's block tool (PrimitiveTool.Create)
-        var go = new GameObject( true, name );
-        go.WorldPosition = position ?? Vector3.Zero;
+        var go = CreateObject( name, position ?? Vector3.Zero, parentGo );
         go.IsStatic = true;
 
         var component = go.Components.Create<MeshComponent>( false );
@@ -131,7 +130,8 @@ internal static class MeshEdit
 
     internal static object Created( MeshComponent component )
     {
-        return new { Id = component.GameObject.Id, Name = component.GameObject.Name, Position = component.WorldPosition, Mesh = Counts( component.Mesh ) };
+        return new { Id = component.GameObject.Id, Name = component.GameObject.Name, Parent = ParentId( component.GameObject ), Position = component.WorldPosition,
+            Mesh = Counts( component.Mesh ) };
     }
 
     // A missing path loads as the error material instead of failing, so check the file first

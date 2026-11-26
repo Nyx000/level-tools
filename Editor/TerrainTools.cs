@@ -27,8 +27,9 @@ public static class TerrainTools
     /// <param name="size">Width and length in units.</param>
     /// <param name="height">Maximum height in units. Heights are stored as fractions of it.</param>
     /// <param name="resolution">Heightmap texels per side: 256, 512, 1024, 2048, 4096 or 8192.</param>
+    /// <param name="parent">Parent game object id, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "terrain_create" )]
-    public static object Create( string name = "Terrain", Vector3? position = null, float size = 1024f, float height = 512f, int resolution = 512 )
+    public static object Create( string name = "Terrain", Vector3? position = null, float size = 1024f, float height = 512f, int resolution = 512, string parent = "" )
     {
         if ( resolution < 256 || resolution > 8192 || !System.Numerics.BitOperations.IsPow2( resolution ) )
             throw new Exception( $"Resolution {resolution} isn't one the terrain editor offers - use 256, 512, 1024, 2048, 4096 or 8192" );
@@ -38,14 +39,12 @@ public static class TerrainTools
         if ( size <= 0 || height <= 0 )
             throw new Exception( "Size and height must both be above zero" );
 
-        var session = ActiveSession();
+        var (session, parentGo) = CreationTarget( parent );
 
         using var sceneScope = session.Scene.Push();
         using var undoScope = session.UndoScope( "Create Terrain" ).WithGameObjectCreations().Push();
 
-        var go = session.Scene.CreateObject();
-        go.Name = name;
-        go.WorldPosition = p;
+        var go = CreateObject( name, p, parentGo );
 
         var storage = new TerrainStorage { TerrainSize = size, TerrainHeight = height };
         storage.SetResolution( resolution );
@@ -57,7 +56,7 @@ public static class TerrainTools
         terrain.Storage = storage;
         terrain.Enabled = true;
 
-        return new { Id = go.Id, ComponentId = terrain.Id, Name = go.Name, Position = go.WorldPosition, Size = size, Height = height, Resolution = resolution };
+        return new { Id = go.Id, ComponentId = terrain.Id, Name = go.Name, Parent = ParentId( go ), Position = go.WorldPosition, Size = size, Height = height, Resolution = resolution };
     }
 
     /// <summary>
