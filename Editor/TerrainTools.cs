@@ -27,7 +27,7 @@ public static class TerrainTools
     /// <param name="size">Width and length in units.</param>
     /// <param name="height">Maximum height in units. Heights are stored as fractions of it.</param>
     /// <param name="resolution">Heightmap texels per side: 256, 512, 1024, 2048, 4096 or 8192.</param>
-    /// <param name="parent">Parent game object id, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "terrain_create" )]
     public static object Create( string name = "Terrain", Vector3? position = null, float size = 1024f, float height = 512f, int resolution = 512, string parent = "" )
     {

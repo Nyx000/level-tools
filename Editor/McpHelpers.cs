@@ -46,18 +46,34 @@ internal static class McpHelpers
         throw new Exception( $"No game object {guid} in any open scene" );
     }
 
-    // Resolved before any object or undo step exists, so an unknown parent leaves nothing behind. The new
-    // object goes in the parent's scene, where its undo belongs.
+    // Resolved before any object or undo step exists, so a refused parent leaves nothing behind. New objects go
+    // in the active scene, as the first-party create tools do, so a parent elsewhere is refused like theirs.
     internal static (SceneEditorSession Session, GameObject Parent) CreationTarget( string parent )
     {
-        if ( string.IsNullOrWhiteSpace( parent ) )
-            return (ActiveSession(), null);
+        var session = ActiveSession();
 
-        var go = FindByGuid( parent );
-        return (SessionOf( go ), go);
+        if ( string.IsNullOrWhiteSpace( parent ) )
+            return (session, null);
+
+        GameObject go;
+        try
+        {
+            go = FindByGuid( parent );
+        }
+        catch ( Exception e )
+        {
+            // The lookup's message doesn't say which argument it was about; its own hint is replaced
+            throw new Exception( $"parent: {e.Message.Split( " - " )[0]} - give a game object id from scene_tree or find_game_objects, or leave parent empty for the scene root", e );
+        }
+
+        if ( go.Scene != session.Scene )
+            throw new Exception( $"Parent '{go.Name}' is in another open scene - switch_scene to it first" );
+
+        return (session, go);
     }
 
-    // Parented before the position is set, so position stays a world position with or without a parent
+    // new GameObject joins the pushed scene, so callers push the session's scene first. Parented before the
+    // position is set, so position stays a world position with or without a parent.
     internal static GameObject CreateObject( string name, Vector3 position, GameObject parent )
     {
         var go = new GameObject( true, name );
