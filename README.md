@@ -31,7 +31,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | Tool | What it does | Undo |
 |---|---|---|
 | `terrain_add_material` | Add a terrain material (.tmat) to a terrain's material list. | yes |
-| `terrain_blend_materials` | Set a two-material blend over a circle: a base material, an overlay material and how much of the overlay shows. | yes |
+| `terrain_blend_materials` | Set a two-material blend over a circle or along a stroke: a base material, an overlay material and how much of the overlay shows. | yes |
 | `terrain_clear_clutter` | Remove every object a ClutterComponent has scattered. | no |
 | `terrain_create` | Create a game object with a flat Terrain whose data is embedded in the scene, as adding a Terrain in the editor does. | yes |
 | `terrain_erode` | Hydraulic erosion over the whole heightmap: simulated water droplets carve channels and deposit sediment downhill (Hans Theobald Beyer's particle method). | yes |
@@ -42,7 +42,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `terrain_get_material_at` | The materials at a world position: the base and overlay material with their indices, the blend between them (0 all base, 1 all overlay), which one dominates, and whether the spot is a hole. | read only |
 | `terrain_import_heightmap` | Replace the whole heightmap from a file in the project. | yes |
 | `terrain_noise` | Fill the whole heightmap with fractal Perlin noise. | yes |
-| `terrain_paint_material` | Paint one material solidly over a circle, replacing whatever base, overlay and blend were there. | yes |
+| `terrain_paint_material` | Paint one material over a circle or along a stroke, hard-edged or with a soft falloff. | yes |
 | `terrain_regenerate_clutter` | Regenerate the objects a ClutterComponent scatters. | no |
 | `terrain_remove_material` | Remove a material from a terrain's list. | yes |
 | `terrain_set_height` | Sculpt a circle of the heightmap. | yes |
