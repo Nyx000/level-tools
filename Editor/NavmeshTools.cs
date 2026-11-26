@@ -105,13 +105,13 @@ public static class NavmeshTools
     /// <param name="end">Link end in world space as 'x,y,z'.</param>
     /// <param name="bidirectional">Whether agents can traverse end to start too. Unset keeps the component default.</param>
     /// <param name="name">Name for the new object.</param>
-    /// <param name="type">The engine link type agents and animation pick the crossing by: jump, drop, ladder, climb, crawl, interact or teleport. Empty leaves a plain link that every agent takes.</param>
+    /// <param name="type">The engine link type agents and animation pick the crossing by: jump, drop, ladder, climb, crawl, interact or teleport. Empty leaves a plain link that every agent takes. Stock NPCs only cross jump, drop, ladder and climb links, so crawl, interact and teleport need an agent set up to allow them.</param>
     [McpTool( "navmesh_create_link" )]
     public static object CreateLink( Vector3 start, Vector3 end, bool? bidirectional = null, string name = "NavMesh Link", string type = "" )
     {
         RequireFinite( "start and end", start.x, start.y, start.z, end.x, end.y, end.z );
         // Resolved before anything is created, so a refused type leaves no object or undo step behind
-        var linkType = string.IsNullOrWhiteSpace( type ) ? default : LinkTypeNamed( type );
+        var linkType = string.IsNullOrWhiteSpace( type ) ? null : LinkTypeNamed( type );
         var session = ActiveSession();
         var midpoint = (start + end) / 2f;
 
@@ -126,10 +126,10 @@ public static class NavmeshTools
         link.LocalStartPosition = start - midpoint;
         link.LocalEndPosition = end - midpoint;
         if ( bidirectional is { } bd ) link.IsBiDirectional = bd;
-        if ( linkType.Type is not null ) link.Type = linkType.Type;
+        if ( linkType is not null ) link.Type = linkType;
 
         return new { Id = go.Id, Name = go.Name, Position = go.WorldPosition, Start = start, End = end, Bidirectional = link.IsBiDirectional,
-            Type = link.Type is null ? null : linkType.Name };
+            Type = link.Type?.ResourceName };
     }
 
     // The types the engine ships; a game's own .navlink types aren't offered. Read at call time because each
@@ -141,14 +141,14 @@ public static class NavmeshTools
         ("Teleport", () => NavMeshLinkType.Teleport)
     ];
 
-    private static (string Name, NavMeshLinkType Type) LinkTypeNamed( string type )
+    private static NavMeshLinkType LinkTypeNamed( string type )
     {
         var match = LinkTypes.FirstOrDefault( t => t.Name.Equals( type.Trim(), StringComparison.OrdinalIgnoreCase ) );
 
         if ( match.Name is null )
             throw new Exception( $"'{type}' isn't a link type - use jump, drop, ladder, climb, crawl, interact or teleport" );
 
-        return (match.Name, match.Get() ?? throw new Exception( $"The engine's {match.Name} link type (navigation/{match.Name.ToLowerInvariant()}.navlink) isn't loaded" ));
+        return match.Get() ?? throw new Exception( $"The engine's {match.Name} link type isn't loaded - core/navigation/{match.Name.ToLowerInvariant()}.navlink is missing from the s&box install; verify its files in Steam, or leave type empty for a plain link" );
     }
 
     /// <summary>
