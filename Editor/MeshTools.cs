@@ -19,7 +19,7 @@ public static class MeshTools
     /// <param name="position">World position of the block's centre as 'x,y,z'.</param>
     /// <param name="size">Size along x, y and z as 'x,y,z'. Default 100,100,100.</param>
     /// <param name="material">Material asset path for every face, from asset_search type:vmat.</param>
-    /// <param name="parent">Parent game object id, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "mesh_create_block" )]
     public static object CreateBlock( string name = "Block", Vector3? position = null, Vector3? size = null, string material = DefaultMaterial, string parent = "" )
     {
@@ -45,7 +45,7 @@ public static class MeshTools
     /// <param name="position">World position of the plane's centre as 'x,y,z'.</param>
     /// <param name="size">Size along x and y as 'x,y'. Default 100,100.</param>
     /// <param name="material">Material asset path, from asset_search type:vmat.</param>
-    /// <param name="parent">Parent game object id, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "mesh_create_plane" )]
     public static object CreatePlane( string name = "Plane", Vector3? position = null, Vector2? size = null, string material = DefaultMaterial, string parent = "" )
     {
@@ -65,7 +65,7 @@ public static class MeshTools
     /// <param name="size">Diameter along x and y and height along z as 'x,y,z'. Default 100,100,100.</param>
     /// <param name="segments">Sides around the cylinder, 3 to 64.</param>
     /// <param name="material">Material asset path, from asset_search type:vmat.</param>
-    /// <param name="parent">Parent game object id, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "mesh_create_cylinder" )]
     public static object CreateCylinder( string name = "Cylinder", Vector3? position = null, Vector3? size = null,
         [Sandbox.Range( 3, 64 )] int segments = 16, string material = DefaultMaterial, string parent = "" )
@@ -105,7 +105,7 @@ public static class MeshTools
     /// <param name="position">World position of the wedge's centre as 'x,y,z'.</param>
     /// <param name="size">Base width along x, length along y and ridge height along z as 'x,y,z'. Default 100,100,100.</param>
     /// <param name="material">Material asset path, from asset_search type:vmat.</param>
-    /// <param name="parent">Parent game object id, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "mesh_create_wedge" )]
     public static object CreateWedge( string name = "Wedge", Vector3? position = null, Vector3? size = null, string material = DefaultMaterial, string parent = "" )
     {
@@ -131,7 +131,7 @@ public static class MeshTools
     /// <param name="thickness">Thickness of the band, less than half the width and less than the height.</param>
     /// <param name="segments">Segments around the curve, 3 to 32.</param>
     /// <param name="material">Material asset path, from asset_search type:vmat.</param>
-    /// <param name="parent">Parent game object id, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "mesh_create_arch" )]
     public static object CreateArch( string name = "Arch", Vector3? position = null, Vector3? size = null, float thickness = 20f,
         [Sandbox.Range( 3, 32 )] int segments = 8, string material = DefaultMaterial, string parent = "" )

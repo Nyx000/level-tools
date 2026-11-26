@@ -29,7 +29,7 @@ public static class NavmeshTools
     /// <param name="acceleration">Maximum acceleration. Match or exceed speed for snappy movement.</param>
     /// <param name="updatePosition">Whether the agent writes its simulated position back to the game object every frame.</param>
     /// <param name="updateRotation">Whether the agent turns the game object to face its movement.</param>
-    /// <param name="parent">Parent game object id, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent. Ignored when id is given.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent. Only for a new object, not with id.</param>
     [McpTool( "navmesh_create_agent" )]
     public static object CreateAgent( string id = "", string name = "NavMesh Agent", Vector3? position = null,
         float? height = null, float? radius = null, float? speed = null, float? acceleration = null,
@@ -37,6 +37,9 @@ public static class NavmeshTools
     {
         var at = position ?? Vector3.Zero;
         RequireFinite( "position, height, radius, speed and acceleration", at.x, at.y, at.z, height ?? 0, radius ?? 0, speed ?? 0, acceleration ?? 0 );
+
+        if ( !string.IsNullOrWhiteSpace( id ) && !string.IsNullOrWhiteSpace( parent ) )
+            throw new Exception( "parent only applies to a new agent object - use set_game_object to reparent" );
 
         var go = string.IsNullOrWhiteSpace( id ) ? null : FindByGuid( id );
         var (session, parentGo) = go is null ? CreationTarget( parent ) : (SessionOf( go ), null);
@@ -71,7 +74,7 @@ public static class NavmeshTools
     /// <param name="scale">World scale of the object as 'x,y,z'. The area's box is 100 units a side, so '2,2,1' covers 200x200x100.</param>
     /// <param name="isBlocker">True stops navmesh generation inside the box entirely.</param>
     /// <param name="name">Name for the new object.</param>
-    /// <param name="parent">Parent game object id, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "navmesh_create_area" )]
     public static object CreateArea( Vector3? position = null, Vector3? scale = null, bool isBlocker = true, string name = "NavMesh Area", string parent = "" )
     {
@@ -101,7 +104,7 @@ public static class NavmeshTools
     /// <param name="bidirectional">Whether agents can traverse end to start too. Unset keeps the component default.</param>
     /// <param name="name">Name for the new object.</param>
     /// <param name="type">The engine link type agents and animation pick the crossing by: jump, drop, ladder, climb, crawl, interact or teleport. Empty leaves a plain link that every agent takes. Stock NPCs only cross jump, drop, ladder and climb links, so crawl, interact and teleport need an agent set up to allow them.</param>
-    /// <param name="parent">Parent game object id, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Start and end stay world positions: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Start and end stay world positions: the object keeps its world transform under the parent.</param>
     [McpTool( "navmesh_create_link" )]
     public static object CreateLink( Vector3 start, Vector3 end, bool? bidirectional = null, string name = "NavMesh Link", string type = "", string parent = "" )
     {
