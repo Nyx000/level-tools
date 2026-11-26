@@ -2,14 +2,19 @@
   "Title": "Level Tools",
   "Type": "library",
   "Org": "arenula",
+  "OrgTitle": null,
   "Ident": "leveltools",
   "Schema": 1,
   "IncludeSourceFiles": false,
   "Resources": null,
+  "PublishUsedAssetsOnly": false,
   "PackageReferences": [],
   "EditorReferences": null,
   "Mounts": null,
   "IsStandaloneOnly": false,
+  "AI": {
+    "EnableMcpCommunication": true
+  },
   "Metadata": {
     "CsProjName": "",
     "Compiler": {
