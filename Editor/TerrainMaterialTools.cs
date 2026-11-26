@@ -98,46 +98,61 @@ public static class TerrainMaterialTools
 
     /// <summary>
     /// Paint one material solidly over a circle, replacing whatever base, overlay and blend were there.
-    /// Holes are kept. The user can undo this. Check with terrain_get_material_at.
+    /// Holes are kept. With falloff the material fades into what was there toward the rim; with to the
+    /// brush runs along the line from position to to as one stroke, for paths, roads and rivers. The user
+    /// can undo this, a stroke in one step. Check with terrain_get_material_at.
     /// </summary>
-    /// <param name="position">Brush centre as 'x,y,z'.</param>
+    /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts.</param>
     /// <param name="material">The material's index, name or asset path, as terrain_get_info lists them. Only indices 0 to 31 can be painted.</param>
     /// <param name="radius">Brush radius in units.</param>
+    /// <param name="falloff">How the material fades toward the rim. None paints it solid to the edge.</param>
+    /// <param name="to">Stroke end as 'x,y,z'. Empty paints one circle. Parts of the stroke off the terrain are skipped.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_paint_material" )]
-    public static object PaintMaterial( Vector3 position, string material, float radius = 50f, string id = "" )
+    public static object PaintMaterial( Vector3 position, string material, float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.None,
+        Vector3? to = null, string id = "" )
     {
         var (terrain, session) = ForEdit( id );
         var index = PaintIndex( terrain, material );
+        var target = new CompactTerrainMaterial( index, index, 0 );
 
-        var changed = EditControl( session, terrain, "Terrain Paint", position, radius, c => new CompactTerrainMaterial( index, index, 0, c.IsHole ) );
+        var changed = EditControl( session, terrain, to is null ? "Terrain Paint" : "Terrain Paint Stroke", position, to, radius, falloff,
+            ( c, w ) => Mix( c, target, w ) );
 
-        return new { Id = terrain.GameObject.Id, Index = index, Name = terrain.Storage.Materials[index]?.ResourceName, TexelsChanged = changed };
+        return new { Id = terrain.GameObject.Id, Index = index, Name = terrain.Storage.Materials[index]?.ResourceName, Falloff = falloff.ToString(),
+            StrokeLength = StrokeLength( position, to ), TexelsChanged = changed };
     }
 
     /// <summary>
     /// Set a two-material blend over a circle: a base material, an overlay material and how much of the
-    /// overlay shows. Holes are kept. The user can undo this. Check with terrain_get_material_at.
+    /// overlay shows. Holes are kept. With falloff the blend fades into what was there toward the rim;
+    /// with to the brush runs along the line from position to to as one stroke. The user can undo this,
+    /// a stroke in one step. Check with terrain_get_material_at.
     /// </summary>
-    /// <param name="position">Brush centre as 'x,y,z'.</param>
+    /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts.</param>
     /// <param name="baseIndex">Index of the base material, from terrain_get_info. Only indices 0 to 31 can be painted.</param>
     /// <param name="overlayIndex">Index of the overlay material.</param>
     /// <param name="blend">0 shows only the base, 1 only the overlay.</param>
     /// <param name="radius">Brush radius in units.</param>
+    /// <param name="falloff">How the blend fades toward the rim. None sets it unchanged to the edge.</param>
+    /// <param name="to">Stroke end as 'x,y,z'. Empty blends one circle. Parts of the stroke off the terrain are skipped.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_blend_materials" )]
     public static object BlendMaterials( Vector3 position, int baseIndex = 0, int overlayIndex = 1, [Sandbox.Range( 0, 1 )] float blend = 0.5f,
-        float radius = 50f, string id = "" )
+        float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.None, Vector3? to = null, string id = "" )
     {
         var (terrain, session) = ForEdit( id );
         RequireFinite( "blend", blend );
         var b = PaintIndex( terrain, baseIndex.ToString() );
         var o = PaintIndex( terrain, overlayIndex.ToString() );
         var amount = (byte)Math.Clamp( (int)(blend * 255f), 0, 255 );
+        var target = new CompactTerrainMaterial( b, o, amount );
 
-        var changed = EditControl( session, terrain, "Terrain Blend", position, radius, c => new CompactTerrainMaterial( b, o, amount, c.IsHole ) );
+        var changed = EditControl( session, terrain, to is null ? "Terrain Blend" : "Terrain Blend Stroke", position, to, radius, falloff,
+            ( c, w ) => Mix( c, target, w ) );
 
-        return new { Id = terrain.GameObject.Id, BaseIndex = b, OverlayIndex = o, Blend = amount / 255f, TexelsChanged = changed };
+        return new { Id = terrain.GameObject.Id, BaseIndex = b, OverlayIndex = o, Blend = amount / 255f, Falloff = falloff.ToString(),
+            StrokeLength = StrokeLength( position, to ), TexelsChanged = changed };
     }
 
     /// <summary>
@@ -154,23 +169,71 @@ public static class TerrainMaterialTools
     {
         var (terrain, session) = ForEdit( id );
 
-        var changed = EditControl( session, terrain, enabled ? "Terrain Hole" : "Terrain Fill Hole", position, radius, c => c with { IsHole = enabled } );
+        var changed = EditControl( session, terrain, enabled ? "Terrain Hole" : "Terrain Fill Hole", position, null, radius, TerrainTools.Falloff.None,
+            ( c, _ ) => c with { IsHole = enabled } );
 
         return new { Id = terrain.GameObject.Id, Hole = enabled, TexelsChanged = changed };
     }
 
-    static int EditControl( SceneEditorSession session, Terrain terrain, string undoName, Vector3 position, float radius,
-        Func<CompactTerrainMaterial, CompactTerrainMaterial> change )
+    // One region, so a whole stroke is one undo step and one sync; texels the falloff gives no weight are left alone
+    static int EditControl( SceneEditorSession session, Terrain terrain, string undoName, Vector3 position, Vector3? to, float radius,
+        TerrainTools.Falloff falloff, Func<CompactTerrainMaterial, float, CompactTerrainMaterial> change )
     {
         var map = terrain.Storage.ControlMap;
-        var brush = BrushAt( terrain, position, radius );
+        var brush = BrushAt( terrain, position, radius, to );
 
         var changed = 0;
-        CommitControl( session, terrain, undoName, brush.Region,
-            () => changed = brush.ForEach( ( i, _, _, _ ) => map[i] = change( new CompactTerrainMaterial( map[i] ) ).Packed ) );
+        CommitControl( session, terrain, undoName, brush.Region, () => brush.ForEach( ( i, _, _, t ) =>
+        {
+            var weight = FalloffWeight( falloff, t );
+            if ( weight <= 0f ) return;
+
+            map[i] = change( new CompactTerrainMaterial( map[i] ), weight ).Packed;
+            changed++;
+        } ) );
 
         return changed;
     }
+
+    /// <summary>
+    /// Move a texel toward target by weight, by the rule of the engine's own paint brush (cs_terrain_splat.shader):
+    /// target's stronger material moves its share toward target's, and the texel's strongest other material
+    /// takes the rest. A texel holds two materials whose shares sum to 1, so a third is dropped. Full weight
+    /// writes target itself, as a brush without falloff always has.
+    /// </summary>
+    static CompactTerrainMaterial Mix( CompactTerrainMaterial current, CompactTerrainMaterial target, float weight )
+    {
+        if ( weight >= 1f )
+            return target with { IsHole = current.IsHole };
+
+        var shares = new float[MaxMaterials];
+        void Add( CompactTerrainMaterial m, float scale )
+        {
+            var overlay = m.BlendFactor / 255f;
+            shares[m.BaseTextureId] += (1f - overlay) * scale;
+            shares[m.OverlayTextureId] += overlay * scale;
+        }
+
+        Add( current, 1f - weight );
+        Add( target, weight );
+
+        var main = target.BlendFactor > 127 ? target.OverlayTextureId : target.BaseTextureId;
+        var other = main;
+        for ( var i = 0; i < MaxMaterials; i++ )
+        {
+            if ( i != main && shares[i] > 0f && (other == main || shares[i] > shares[other]) )
+                other = (byte)i;
+        }
+
+        var mainShare = Math.Clamp( shares[main], 0f, 1f );
+        var rest = 1f - mainShare;
+
+        // The stronger material goes in the base slot, as the engine's brush leaves it
+        var (baseId, overlayId, overlayShare) = mainShare >= rest ? (main, other, rest) : (other, main, mainShare);
+        return new CompactTerrainMaterial( baseId, overlayId, (byte)MathF.Round( overlayShare * 255f ), current.IsHole );
+    }
+
+    static float StrokeLength( Vector3 from, Vector3? to ) => to is { } end ? MathF.Round( new Vector2( end.x - from.x, end.y - from.y ).Length, 2 ) : 0f;
 
     // A list edited in the inspector can hold more materials than the control map can address; removing them stays allowed
     static byte PaintIndex( Terrain terrain, string material )

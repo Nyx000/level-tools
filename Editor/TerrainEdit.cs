@@ -7,20 +7,28 @@ using static LevelTools.McpHelpers;
 namespace LevelTools;
 
 /// <summary>
-/// The texels a circular brush covers. Region is the clamped bounding rectangle, the unit of undo.
+/// The texels a brush covers: a circle, or a stroke from Centre to End. Region is the clamped bounding rectangle, the unit of undo.
 /// </summary>
-internal readonly record struct TerrainBrush( Vector2Int Centre, int Radius, RectInt Region, int Resolution )
+internal readonly record struct TerrainBrush( Vector2Int Centre, Vector2Int End, int Radius, RectInt Region, int Resolution )
 {
-    /// <summary>Visit each texel inside the circle with its index, offset from the centre and distance (0 centre, 1 rim).</summary>
+    /// <summary>Visit each texel within the radius of the stroke with its index, offset from the centre and distance (0 on the stroke, 1 rim).</summary>
     public int ForEach( Action<int, int, int, float> visit )
     {
+        float sx = End.x - Centre.x, sy = End.y - Centre.y;
+        var length2 = sx * sx + sy * sy;
+
         var count = 0;
         for ( var y = Region.Top; y < Region.Top + Region.Height; y++ )
         {
             for ( var x = Region.Left; x < Region.Left + Region.Width; x++ )
             {
                 int dx = x - Centre.x, dy = y - Centre.y;
-                var distance = MathF.Sqrt( dx * dx + dy * dy );
+
+                // Distance to the nearest point of the segment, so a stroke is one capsule with no gaps or overlaps at any radius;
+                // a circle keeps the integer form, so existing brushes cover exactly the texels they did
+                var along = length2 > 0 ? Math.Clamp( (dx * sx + dy * sy) / length2, 0f, 1f ) : 0f;
+                float ox = dx - along * sx, oy = dy - along * sy;
+                var distance = along == 0 ? MathF.Sqrt( dx * dx + dy * dy ) : MathF.Sqrt( ox * ox + oy * oy );
                 if ( distance > Radius ) continue;
 
                 visit( y * Resolution + x, dx, dy, distance / Radius );
@@ -97,25 +105,38 @@ internal static class TerrainEdit
             ?? throw new Exception( $"{world} is off the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
     }
 
-    internal static TerrainBrush BrushAt( Terrain terrain, Vector3 world, float radius )
+    /// <summary>A circle at world, or with to a stroke from world to to. Off-terrain parts are clipped; refused only when none of it is on the terrain.</summary>
+    internal static TerrainBrush BrushAt( Terrain terrain, Vector3 world, float radius, Vector3? to = null )
     {
-        RequireFinite( "position and radius", world.x, world.y, world.z, radius );
+        var end = to ?? world;
+        RequireFinite( to is null ? "position and radius" : "position, to and radius", world.x, world.y, world.z, end.x, end.y, end.z, radius );
         if ( radius <= 0 )
             throw new Exception( $"Radius must be above zero, got {radius}" );
 
         var storage = terrain.Storage;
         var res = storage.Resolution;
         var centre = UnclampedTexel( terrain, world );
+        var last = UnclampedTexel( terrain, end );
         var texels = Math.Max( 1, (int)(radius / terrain.WorldScale.x / storage.TerrainSize * res) );
 
-        int left = Math.Max( 0, centre.x - texels ), top = Math.Max( 0, centre.y - texels );
-        int right = Math.Min( res, centre.x + texels + 1 ), bottom = Math.Min( res, centre.y + texels + 1 );
+        int left = Math.Max( 0, Math.Min( centre.x, last.x ) - texels ), top = Math.Max( 0, Math.Min( centre.y, last.y ) - texels );
+        int right = Math.Min( res, Math.Max( centre.x, last.x ) + texels + 1 ), bottom = Math.Min( res, Math.Max( centre.y, last.y ) + texels + 1 );
 
         if ( right <= left || bottom <= top )
-            throw new Exception( $"A radius {radius} brush at {world} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
+            throw new Exception( to is null
+                ? $"A radius {radius} brush at {world} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size"
+                : $"A radius {radius} stroke from {world} to {end} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
 
-        return new TerrainBrush( centre, texels, new RectInt( left, top, right - left, bottom - top ), res );
+        return new TerrainBrush( centre, last, texels, new RectInt( left, top, right - left, bottom - top ), res );
     }
+
+    /// <summary>How much of a brush's effect a texel gets at distance t, 0 on the stroke to 1 at the rim.</summary>
+    internal static float FalloffWeight( TerrainTools.Falloff falloff, float t ) => falloff switch
+    {
+        TerrainTools.Falloff.Smooth => 1f - t * t * (3f - 2f * t),
+        TerrainTools.Falloff.None => 1f,
+        _ => 1f - t
+    };
 
     static Vector2Int UnclampedTexel( Terrain terrain, Vector3 world )
     {
