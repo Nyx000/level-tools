@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using Editor;
 using Sandbox;
@@ -14,21 +15,13 @@ internal readonly record struct TerrainBrush( Vector2Int Centre, Vector2Int End,
     /// <summary>Visit each texel within the radius of the stroke with its index, offset from the centre and distance (0 on the stroke, 1 rim).</summary>
     public int ForEach( Action<int, int, int, float> visit )
     {
-        float sx = End.x - Centre.x, sy = End.y - Centre.y;
-        var length2 = sx * sx + sy * sy;
-
         var count = 0;
         for ( var y = Region.Top; y < Region.Top + Region.Height; y++ )
         {
             for ( var x = Region.Left; x < Region.Left + Region.Width; x++ )
             {
                 int dx = x - Centre.x, dy = y - Centre.y;
-
-                // Distance to the nearest point of the segment, so a stroke is one capsule with no gaps or overlaps at any radius;
-                // a circle keeps the integer form, so existing brushes cover exactly the texels they did
-                var along = length2 > 0 ? Math.Clamp( (dx * sx + dy * sy) / length2, 0f, 1f ) : 0f;
-                float ox = dx - along * sx, oy = dy - along * sy;
-                var distance = along == 0 ? MathF.Sqrt( dx * dx + dy * dy ) : MathF.Sqrt( ox * ox + oy * oy );
+                var distance = Distance( dx, dy );
                 if ( distance > Radius ) continue;
 
                 visit( y * Resolution + x, dx, dy, distance / Radius );
@@ -37,6 +30,29 @@ internal readonly record struct TerrainBrush( Vector2Int Centre, Vector2Int End,
         }
 
         return count;
+    }
+
+    /// <summary>Whether any texel of Region is under the brush: a stroke's bounding rectangle can overlap the terrain while the stroke misses it.</summary>
+    public bool Any()
+    {
+        for ( var y = Region.Top; y < Region.Top + Region.Height; y++ )
+            for ( var x = Region.Left; x < Region.Left + Region.Width; x++ )
+                if ( Distance( x - Centre.x, y - Centre.y ) <= Radius ) return true;
+
+        return false;
+    }
+
+    // Distance to the nearest point of the segment, so a stroke is one capsule with no gaps or overlaps at any radius;
+    // a circle keeps the integer form, so existing brushes cover exactly the texels they did
+    float Distance( int dx, int dy )
+    {
+        float sx = End.x - Centre.x, sy = End.y - Centre.y;
+        var length2 = sx * sx + sy * sy;
+        var along = length2 > 0 ? Math.Clamp( (dx * sx + dy * sy) / length2, 0f, 1f ) : 0f;
+        if ( along == 0 ) return MathF.Sqrt( dx * dx + dy * dy );
+
+        float ox = dx - along * sx, oy = dy - along * sy;
+        return MathF.Sqrt( ox * ox + oy * oy );
     }
 }
 
@@ -115,19 +131,65 @@ internal static class TerrainEdit
 
         var storage = terrain.Storage;
         var res = storage.Resolution;
-        var centre = UnclampedTexel( terrain, world );
-        var last = UnclampedTexel( terrain, end );
         var texels = Math.Max( 1, (int)(radius / terrain.WorldScale.x / storage.TerrainSize * res) );
+        Exception Missed() => new( to is null
+            ? $"A radius {radius} brush at {world} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size"
+            : $"A radius {radius} stroke from {world} to {end} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
+
+        // Trimmed to the texels the brush could reach, so a far end can't overflow the integer texel maths
+        var (a, b) = (TexelPoint( terrain, world ), TexelPoint( terrain, end ));
+        if ( !Clip( ref a, ref b, -texels - 1, res + texels + 1 ) )
+            throw Missed();
+
+        Vector2Int centre = Floor( a ), last = Floor( b );
 
         int left = Math.Max( 0, Math.Min( centre.x, last.x ) - texels ), top = Math.Max( 0, Math.Min( centre.y, last.y ) - texels );
         int right = Math.Min( res, Math.Max( centre.x, last.x ) + texels + 1 ), bottom = Math.Min( res, Math.Max( centre.y, last.y ) + texels + 1 );
 
         if ( right <= left || bottom <= top )
-            throw new Exception( to is null
-                ? $"A radius {radius} brush at {world} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size"
-                : $"A radius {radius} stroke from {world} to {end} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
+            throw Missed();
 
-        return new TerrainBrush( centre, last, texels, new RectInt( left, top, right - left, bottom - top ), res );
+        var brush = new TerrainBrush( centre, last, texels, new RectInt( left, top, right - left, bottom - top ), res );
+        return brush.Any() ? brush : throw Missed();
+    }
+
+    /// <summary>A stroke end given as text: blank means none, so the brush is one circle.</summary>
+    internal static Vector3? StrokeEnd( string to )
+    {
+        if ( string.IsNullOrWhiteSpace( to ) )
+            return null;
+
+        var parts = to.Split( ',' );
+        var v = new float[3];
+        var parsed = parts.Length == 3;
+        for ( var i = 0; parsed && i < 3; i++ )
+            parsed = float.TryParse( parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v[i] );
+
+        return parsed ? new Vector3( v[0], v[1], v[2] )
+            : throw new Exception( $"to '{to}' isn't a position - give it as 'x,y,z', or leave it empty for one circle" );
+    }
+
+    // Liang-Barsky: trims segment a-b to the square lo..hi, in doubles so a far end keeps the line's direction; false when it misses
+    static bool Clip( ref (double X, double Y) a, ref (double X, double Y) b, double lo, double hi )
+    {
+        double ax = a.X, ay = a.Y, dx = b.X - ax, dy = b.Y - ay, t0 = 0, t1 = 1;
+        foreach ( var (p, q) in new[] { (-dx, ax - lo), (dx, hi - ax), (-dy, ay - lo), (dy, hi - ay) } )
+        {
+            if ( p == 0 )
+            {
+                if ( q < 0 ) return false;
+                continue;
+            }
+
+            var r = q / p;
+            if ( p < 0 ) t0 = Math.Max( t0, r );
+            else t1 = Math.Min( t1, r );
+            if ( t0 > t1 ) return false;
+        }
+
+        a = (ax + dx * t0, ay + dy * t0);
+        b = (ax + dx * t1, ay + dy * t1);
+        return true;
     }
 
     /// <summary>How much of a brush's effect a texel gets at distance t, 0 on the stroke to 1 at the rim.</summary>
@@ -138,12 +200,17 @@ internal static class TerrainEdit
         _ => 1f - t
     };
 
-    static Vector2Int UnclampedTexel( Terrain terrain, Vector3 world )
+    static Vector2Int UnclampedTexel( Terrain terrain, Vector3 world ) => Floor( TexelPoint( terrain, world ) );
+
+    // Multiplied in float as before, so a texel boundary falls where it always has; doubles carry it on from there
+    static (double X, double Y) TexelPoint( Terrain terrain, Vector3 world )
     {
         var local = terrain.WorldTransform.PointToLocal( world );
         var scale = terrain.Storage.Resolution / terrain.Storage.TerrainSize;
-        return new Vector2Int( (int)MathF.Floor( local.x * scale ), (int)MathF.Floor( local.y * scale ) );
+        return (local.x * scale, local.y * scale);
     }
+
+    static Vector2Int Floor( (double X, double Y) p ) => new( (int)Math.Floor( p.X ), (int)Math.Floor( p.Y ) );
 
     /// <summary>
     /// Run an edit of one map and push it to rendering and collision, with undo. Mirrors the engine's
