@@ -68,7 +68,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `mesh_extend_edges` | Grow new faces out of open edges, each extended amount units outward in the plane of its face - to widen a floor or continue a wall. | yes |
 | `mesh_extrude_faces` | Extrude faces: move them out and join them to where they were with new side faces. | yes |
 | `mesh_flip_faces` | Turn every face of the mesh inside out, reversing its normals - for a mesh that renders inside out or that should be seen from inside, like a room. | yes |
-| `mesh_get_info` | A mesh's faces, edges and vertices with the indices the other mesh tools take, plus its collision type and local bounds. | read only |
+| `mesh_get_info` | A mesh's faces, edges and vertices with the indices the other mesh tools take, each face's texture projection and each vertex's paint, plus its collision type and local bounds. | read only |
 | `mesh_quad_slice_faces` | Slice faces into a grid of cutsX by cutsY extra cuts, measured along each face's own corners. | yes |
 | `mesh_remove_faces` | Delete faces, leaving a hole with open edges. | yes |
 | `mesh_scale_mesh` | Scale the mesh's vertices about the object's origin, changing its geometry rather than the object's transform (set_game_object does that). | yes |
