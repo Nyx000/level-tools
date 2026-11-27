@@ -42,16 +42,22 @@ internal readonly record struct TerrainBrush( Vector2Int Centre, Vector2Int End,
         return false;
     }
 
+    /// <summary>How far along the stroke the nearest point to a texel lies, 0 at Centre to 1 at End; 0 for a circle.</summary>
+    public float Along( int dx, int dy )
+    {
+        float sx = End.x - Centre.x, sy = End.y - Centre.y;
+        var length2 = sx * sx + sy * sy;
+        return length2 > 0 ? Math.Clamp( (dx * sx + dy * sy) / length2, 0f, 1f ) : 0f;
+    }
+
     // Distance to the nearest point of the segment, so a stroke is one capsule with no gaps or overlaps at any radius;
     // a circle keeps the integer form, so existing brushes cover exactly the texels they did
     float Distance( int dx, int dy )
     {
-        float sx = End.x - Centre.x, sy = End.y - Centre.y;
-        var length2 = sx * sx + sy * sy;
-        var along = length2 > 0 ? Math.Clamp( (dx * sx + dy * sy) / length2, 0f, 1f ) : 0f;
+        var along = Along( dx, dy );
         if ( along == 0 ) return MathF.Sqrt( dx * dx + dy * dy );
 
-        float ox = dx - along * sx, oy = dy - along * sy;
+        float ox = dx - along * (End.x - Centre.x), oy = dy - along * (End.y - Centre.y);
         return MathF.Sqrt( ox * ox + oy * oy );
     }
 }
@@ -155,6 +161,9 @@ internal static class TerrainEdit
 
     /// <summary>A stroke end given as text: blank means none, so the brush is one circle.</summary>
     internal static Vector3? StrokeEnd( string to ) => OptionalPoint( "to", to, "one circle" );
+
+    /// <summary>A stroke's length across the terrain's plane, any part off the terrain included; 0 for a circle.</summary>
+    internal static float StrokeLength( Vector3 from, Vector3? to ) => to is { } end ? MathF.Round( new Vector2( end.x - from.x, end.y - from.y ).Length, 2 ) : 0f;
 
     /// <summary>
     /// An optional position given as text, in any form a Vector3 argument takes ('x,y,z', 'x y z', '[x,y,z]');

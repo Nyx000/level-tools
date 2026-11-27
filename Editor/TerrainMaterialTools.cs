@@ -248,8 +248,6 @@ public static class TerrainMaterialTools
     static float Share( CompactTerrainMaterial m, byte id )
         => (m.BaseTextureId == id ? 1f - m.BlendFactor / 255f : 0f) + (m.OverlayTextureId == id ? m.BlendFactor / 255f : 0f);
 
-    static float StrokeLength( Vector3 from, Vector3? to ) => to is { } end ? MathF.Round( new Vector2( end.x - from.x, end.y - from.y ).Length, 2 ) : 0f;
-
     // A list edited in the inspector can hold more materials than the control map can address; removing them stays allowed
     static byte PaintIndex( Terrain terrain, string material )
     {
