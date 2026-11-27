@@ -178,11 +178,11 @@ public static class MeshTools
     /// A mesh's faces, edges and vertices with the indices the other mesh tools take, plus its collision
     /// type and local bounds. Positions, normals and bounds are in the object's local space, the space
     /// every mesh edit tool works in. An edge is listed by one of its two half-edge indices; either works.
-    /// Each edge lists the faces it borders: one for an open edge, two otherwise. Indices can have gaps after
-    /// faces or vertices are removed.
+    /// Each edge lists the faces it borders, up to two and without repeats: one for an open edge, two otherwise;
+    /// an edge on no face lists none and is open. Indices can have gaps after faces or vertices are removed.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
-    /// <param name="limit">Most faces, edges and vertices to list of each kind. Default 100, max 1000. The counts are always complete.</param>
+    /// <param name="limit">Most faces, edges and vertices to list of each kind. Default 100, max 1000. The counts are always complete. Each kind is cut off on its own, so a listed edge can name a face past the limit; it is still a valid index.</param>
     [McpTool.ReadOnly( "mesh_get_info" )]
     public static object GetInfo( string id, [Sandbox.Range( 0, 1000 )] int limit = 100 )
     {
@@ -214,7 +214,7 @@ public static class MeshTools
             {
                 mesh.GetEdgeVertices( e, out var a, out var b );
                 mesh.GetFacesConnectedToEdge( e, out var faceA, out var faceB );
-                return new { e.Index, Vertices = new[] { a.Index, b.Index }, Open = mesh.IsEdgeOpen( e ), Faces = Indices( [faceA, faceB] ) };
+                return new { e.Index, Vertices = new[] { a.Index, b.Index }, Open = mesh.IsEdgeOpen( e ), Faces = Indices( [faceA, faceB] ).Distinct().ToArray() };
             } ).ToArray(),
             Vertices = mesh.VertexHandles.Take( limit ).Select( v => new { v.Index, Position = mesh.GetVertexPosition( v ) } ).ToArray()
         };
