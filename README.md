@@ -1,6 +1,6 @@
 # Level Tools
 
-Level Tools is an s&box editor library that adds 66 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, and the project's collision rules. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
+Level Tools is an s&box editor library that adds 67 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, and the project's collision rules. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
 
 ## Why not just `run_csharp`?
 
@@ -91,6 +91,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `navmesh_generate_tile` | Queue navmesh tiles for rebuilding over the next frames - the tile at a position, or every tile overlapping a box. | no |
 | `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included. | read only |
 | `navmesh_query_path` | Find a path across the active scene's navmesh between two points, as an agent would walk it. | read only |
+| `navmesh_sample_grid` | Where the active scene's navmesh is, sampled on an evenly spaced grid: the navmesh's height at each point, or null where there is none. | read only |
 | `navmesh_set_defer_generation` | Turn deferred navmesh generation on or off for the active scene. | yes |
 | `navmesh_unload_tile` | Remove navmesh tiles - the tile at a position, or every tile overlapping a box - to free memory in open worlds. | no |
 

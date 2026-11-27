@@ -32,7 +32,6 @@ public class RaySpec
 public static class TraceTools
 {
     const int MaxRays = 256;
-    const int MaxGridPoints = 1024;
 
     /// <summary>
     /// Trace a ray through the open scene's physics and report the first thing it hits, with tag,
@@ -163,36 +162,19 @@ public static class TraceTools
     public static object SampleGrid( Vector3 center, Vector2 size, int columns = 16, int rows = 16, float height = 10000f,
         string[] withAnyTags = null, string[] withoutTags = null, string ignoreId = "", TriggerMode triggers = TriggerMode.Ignore )
     {
-        RequireVector( "center", center );
-        RequireFinite( "size", size.x, size.y );
-        RequireFinite( "height", height );
-        if ( size.x <= 0 || size.y <= 0 ) throw new Exception( "Both size components must be above 0" );
-        if ( height <= 0 ) throw new Exception( "height must be above 0" );
-        if ( columns < 2 || columns > 64 || rows < 2 || rows > 64 )
-            throw new Exception( "columns and rows must each be 2 to 64" );
-        if ( columns * rows > MaxGridPoints )
-            throw new Exception( $"columns times rows is {columns * rows}, over the {MaxGridPoints} limit - lower one, or sample in tiles" );
+        var points = GridPoints( center, size, columns, rows, height );
 
         var scene = ReadScene();
-        var heights = new float?[columns * rows];
-        var slopes = new float?[columns * rows];
-        var corner = new Vector3( center.x - size.x / 2, center.y - size.y / 2, center.z );
+        var heights = new float?[points.Length];
+        var slopes = new float?[points.Length];
 
-        for ( var row = 0; row < rows; row++ )
+        for ( var i = 0; i < points.Length; i++ )
         {
-            for ( var col = 0; col < columns; col++ )
-            {
-                var x = corner.x + size.x * col / (columns - 1);
-                var y = corner.y + size.y * row / (rows - 1);
-                var from = new Vector3( x, y, center.z + height );
-                var to = new Vector3( x, y, center.z - height );
+            var r = Filtered( scene.Trace.Ray( points[i] + Vector3.Up * height, points[i] - Vector3.Up * height ), withAnyTags, withoutTags, ignoreId, triggers ).Run();
+            if ( !r.Hit ) continue;
 
-                var r = Filtered( scene.Trace.Ray( from, to ), withAnyTags, withoutTags, ignoreId, triggers ).Run();
-                if ( !r.Hit ) continue;
-
-                heights[row * columns + col] = r.EndPosition.z;
-                slopes[row * columns + col] = Vector3.GetAngle( r.Normal, Vector3.Up );
-            }
+            heights[i] = r.EndPosition.z;
+            slopes[i] = Vector3.GetAngle( r.Normal, Vector3.Up );
         }
 
         var hits = heights.Where( h => h.HasValue ).Select( h => h.Value ).ToList();
