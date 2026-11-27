@@ -17,7 +17,8 @@ public static class PrefabTools
     /// of it. When the object is already part of a prefab instance, the engine replaces it with a
     /// linked clone, so the returned Id differs from the one given. The file is written immediately;
     /// the user can undo the change to the scene, but not the file. Loading true means the engine is still loading
-    /// the new prefab: wait about 3 s before placing it, as the Warning says.
+    /// the new prefab: wait about 3 s before placing it, as the Warning says; false means no pending load was seen,
+    /// not a guarantee.
     /// </summary>
     /// <param name="id">Game object id, from scene_tree or find_game_objects.</param>
     /// <param name="path">New prefab path relative to Assets, e.g. 'prefabs/crate.prefab'. Missing folders are created.</param>
@@ -60,20 +61,19 @@ public static class PrefabTools
         };
 
         // The engine can leave the new prefab a load promise; its late load from the compiled placeholder empties the
-        // prefab for a few seconds (seen right after an instance was turned into a prefab), so the caller is told
-        if ( IsPromise is not null && ResourceLibrary.Get<PrefabFile>( result.PrefabInstanceSource ) is { } file )
+        // prefab for a few seconds (Facepunch/sbox-public#12447, seen right after an instance was turned into a prefab)
+        if ( ResourceLibrary.Get<PrefabFile>( result.PrefabInstanceSource ) is { } file && IsPromiseProperty?.GetValue( file ) is bool loading )
         {
-            var loading = (bool)IsPromise.GetValue( file );
             response["Loading"] = loading;
             if ( loading )
-                response["Warning"] = $"The engine is still loading '{path}' - an instance placed in the next few seconds can come out empty; wait about 3 s, then check the instance's children before relying on it";
+                response["Warning"] = $"The engine is still loading '{path}' - wait before using it (it usually clears within about 3 s), then place it and check the instance's children; until then an instance can come out empty and prefab_apply on it can fail";
         }
 
         return response;
     }
 
     // Internal on GameResource; null if the engine renames it, and then Loading is left out rather than guessed
-    static readonly System.Reflection.PropertyInfo IsPromise =
+    static readonly System.Reflection.PropertyInfo IsPromiseProperty =
         typeof( GameResource ).GetProperty( "IsPromise", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic );
 
     /// <summary>
