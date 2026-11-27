@@ -143,27 +143,31 @@ public static class TerrainTools
     }
 
     /// <summary>
-    /// Sculpt a circle of the heightmap. Set moves heights toward height, Raise and Lower add or subtract
-    /// it, Flatten moves them toward the height under the centre and Smooth toward their neighbours'
-    /// average. Strength and falloff scale the change toward the rim. The user can undo this. Check the
-    /// result with terrain_get_height.
+    /// Sculpt a circle of the heightmap, or with to a stroke from position to to, for stream beds, roads and
+    /// trenches: one even band along the line, with no bumps where circles would overlap. Set moves heights
+    /// toward height, Raise and Lower add or subtract it, Flatten moves them toward the height under position
+    /// and Smooth toward their neighbours' average. Strength and falloff scale the change toward the rim. The
+    /// user can undo this, a stroke in one step. StrokeLength is the distance from position to to, any part
+    /// off the terrain included. Check the result with terrain_get_height.
     /// </summary>
-    /// <param name="position">Brush centre as 'x,y,z'.</param>
+    /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts.</param>
     /// <param name="mode">How heights change.</param>
     /// <param name="height">Target height above the terrain base for Set; the amount for Raise and Lower. Unused by Flatten and Smooth.</param>
     /// <param name="radius">Brush radius in units.</param>
     /// <param name="strength">0 to 1, how far each texel moves toward its target at the centre.</param>
-    /// <param name="falloff">How strength fades to the rim.</param>
+    /// <param name="falloff">How strength fades to the rim, measured from the stroke's line.</param>
+    /// <param name="to">Stroke end as 'x,y,z'. Omit or leave empty to sculpt one circle. Parts of the stroke off the terrain are skipped.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_set_height" )]
     public static object SetHeight( Vector3 position, HeightMode mode = HeightMode.Set, float height = 0f, float radius = 50f,
-        [Sandbox.Range( 0, 1 )] float strength = 1f, Falloff falloff = Falloff.Linear, string id = "" )
+        [Sandbox.Range( 0, 1 )] float strength = 1f, Falloff falloff = Falloff.Linear, string to = "", string id = "" )
     {
         RequireFinite( "height and strength", height, strength );
+        var end = StrokeEnd( to );
         var (terrain, session) = ForEdit( id );
         var map = terrain.Storage.HeightMap;
         var res = terrain.Storage.Resolution;
-        var brush = BrushAt( terrain, position, radius );
+        var brush = BrushAt( terrain, position, radius, end );
 
         var centreHeight = 0f;
         if ( mode == HeightMode.Flatten )
@@ -176,7 +180,7 @@ public static class TerrainTools
         var source = mode == HeightMode.Smooth ? (ushort[])map.Clone() : map;
 
         var changed = 0;
-        CommitHeights( session, terrain, $"Terrain {mode}", brush.Region, () => changed = brush.ForEach( ( i, _, _, t ) =>
+        CommitHeights( session, terrain, end is null ? $"Terrain {mode}" : $"Terrain {mode} Stroke", brush.Region, () => changed = brush.ForEach( ( i, _, _, t ) =>
         {
             var weight = strength * FalloffWeight( falloff, t );
 
@@ -193,7 +197,7 @@ public static class TerrainTools
             map[i] = RawOf( terrain, target );
         } ) );
 
-        return new { Id = terrain.GameObject.Id, Mode = mode.ToString(), TexelsChanged = changed };
+        return new { Id = terrain.GameObject.Id, Mode = mode.ToString(), StrokeLength = StrokeLength( position, end ), TexelsChanged = changed };
     }
 
     /// <summary>

@@ -156,6 +156,9 @@ internal static class TerrainEdit
     /// <summary>A stroke end given as text: blank means none, so the brush is one circle.</summary>
     internal static Vector3? StrokeEnd( string to ) => OptionalPoint( "to", to, "one circle" );
 
+    /// <summary>A stroke's length across the terrain's plane, any part off the terrain included; 0 for a circle.</summary>
+    internal static float StrokeLength( Vector3 from, Vector3? to ) => to is { } end ? MathF.Round( new Vector2( end.x - from.x, end.y - from.y ).Length, 2 ) : 0f;
+
     /// <summary>
     /// An optional position given as text, in any form a Vector3 argument takes ('x,y,z', 'x y z', '[x,y,z]');
     /// blank means none, which the caller's argument reads as emptyMeans.

@@ -45,7 +45,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `terrain_paint_material` | Paint one material over a circle or along a stroke, hard-edged or with a soft falloff. | yes |
 | `terrain_regenerate_clutter` | Regenerate the objects a ClutterComponent scatters. | no |
 | `terrain_remove_material` | Remove a material from a terrain's list. | yes |
-| `terrain_set_height` | Sculpt a circle of the heightmap. | yes |
+| `terrain_set_height` | Sculpt a circle of the heightmap, or a stroke along a line for stream beds, roads and trenches. | yes |
 | `terrain_set_hole` | Cut a hole through the terrain over a circle, or fill one back in. | yes |
 | `terrain_stamp` | Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or Plateau, or a Ridge or Valley line turned by angle. | yes |
 
