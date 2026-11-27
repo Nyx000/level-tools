@@ -22,10 +22,13 @@ public static class TerrainSculptTools
     public enum StampMode { Add, Subtract, Set }
 
     /// <summary>
-    /// Fill the whole heightmap with fractal Perlin noise. Set replaces heights with noise times
+    /// Fill the heightmap with fractal Perlin noise, all of it or, with position and radius, a circle that
+    /// fades into the heights around it. Set replaces heights with noise times
     /// amplitude, Add adds that on top, Multiply scales existing heights by the 0 to 1 noise value.
-    /// Ridged makes sharp crests, Billow rounded bumps. The same seed and settings give the same result.
-    /// The user can undo this. Returns the new height range; follow with terrain_erode for realism.
+    /// Ridged makes sharp crests, Billow rounded bumps. The same seed and settings give the same result,
+    /// and a circle gets the same pattern a whole-terrain call would put there. Outside the circle nothing
+    /// changes, so the terrain's border stays where it was. The user can undo this. Returns the new height
+    /// range, and for a circle Falloff and TexelsChanged (texels whose height changed); follow with terrain_erode for realism.
     /// </summary>
     /// <param name="type">Noise shape.</param>
     /// <param name="scale">Noise frequency per heightmap texel. Smaller gives broader features.</param>
@@ -37,46 +40,67 @@ public static class TerrainSculptTools
     /// <param name="mode">How noise combines with the existing heights.</param>
     /// <param name="offsetX">Noise offset in texels along X, to move the pattern.</param>
     /// <param name="offsetY">Noise offset in texels along Y.</param>
+    /// <param name="position">Centre of the circle to noise as 'x,y,z'. Leave empty for the whole terrain.</param>
+    /// <param name="radius">Circle radius in units. Needed with position; leave it out for the whole terrain.</param>
+    /// <param name="falloff">With position, how the noise fades to the rim, as terrain_set_height's falloff does. Unused for the whole terrain.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_noise" )]
     public static object Noise( NoiseType type = NoiseType.Perlin, float scale = 0.01f, float? amplitude = null, [Sandbox.Range( 1, 12 )] int octaves = 4,
-        float persistence = 0.5f, float lacunarity = 2f, int seed = 42, NoiseMode mode = NoiseMode.Set, float offsetX = 0f, float offsetY = 0f, string id = "" )
+        float persistence = 0.5f, float lacunarity = 2f, int seed = 42, NoiseMode mode = NoiseMode.Set, float offsetX = 0f, float offsetY = 0f,
+        string position = "", float? radius = null, TerrainTools.Falloff falloff = TerrainTools.Falloff.Smooth, string id = "" )
     {
+        var at = OptionalPoint( "position", position, "the whole terrain" );
         var (terrain, session) = ForEdit( id );
         var map = terrain.Storage.HeightMap;
         var res = terrain.Storage.Resolution;
         var amp = amplitude ?? terrain.Storage.TerrainHeight * 0.3f;
         RequireFinite( "scale, amplitude, persistence, lacunarity and offsets", scale, amp, persistence, lacunarity, offsetX, offsetY );
+        var brush = RegionAt( terrain, at, radius );
         var perm = Permutation( seed );
 
-        CommitHeights( session, terrain, "Terrain Noise", Whole( terrain ), () =>
+        // In absolute texels, so a circle gets the pattern the whole-terrain call would put there
+        float Noised( int x, int y, float current )
         {
-            for ( var y = 0; y < res; y++ )
-            {
-                for ( var x = 0; x < res; x++ )
-                {
-                    var n = Fbm( (x + offsetX) * scale, (y + offsetY) * scale, octaves, persistence, lacunarity, perm );
-                    if ( type == NoiseType.Ridged ) n = 1f - MathF.Abs( n * 2f - 1f );
-                    else if ( type == NoiseType.Billow ) n = MathF.Abs( n * 2f - 1f );
+            var n = Fbm( (x + offsetX) * scale, (y + offsetY) * scale, octaves, persistence, lacunarity, perm );
+            if ( type == NoiseType.Ridged ) n = 1f - MathF.Abs( n * 2f - 1f );
+            else if ( type == NoiseType.Billow ) n = MathF.Abs( n * 2f - 1f );
 
-                    var i = y * res + x;
-                    var current = HeightOf( terrain, map[i] );
-                    map[i] = RawOf( terrain, mode switch
-                    {
-                        NoiseMode.Add => current + n * amp,
-                        NoiseMode.Multiply => current * n,
-                        _ => n * amp
-                    } );
-                }
+            return mode switch
+            {
+                NoiseMode.Add => current + n * amp,
+                NoiseMode.Multiply => current * n,
+                _ => n * amp
+            };
+        }
+
+        var changed = 0;
+        CommitHeights( session, terrain, "Terrain Noise", brush?.Region ?? Whole( terrain ), () =>
+        {
+            if ( brush is { } b )
+            {
+                changed = BlendHeights( terrain, b, falloff, ( i, current ) => Noised( i % res, i / res, current ) );
+                return;
             }
+
+            for ( var y = 0; y < res; y++ )
+                for ( var x = 0; x < res; x++ )
+                    map[y * res + x] = RawOf( terrain, Noised( x, y, HeightOf( terrain, map[y * res + x] ) ) );
         } );
 
-        return new { Id = terrain.GameObject.Id, Type = type.ToString(), Mode = mode.ToString(), LowestHeight = HeightOf( terrain, map.Min() ), HighestHeight = HeightOf( terrain, map.Max() ) };
+        var (lowest, highest) = (HeightOf( terrain, map.Min() ), HeightOf( terrain, map.Max() ));
+        return brush is null
+            ? (object)new { Id = terrain.GameObject.Id, Type = type.ToString(), Mode = mode.ToString(), LowestHeight = lowest, HighestHeight = highest }
+            : new { Id = terrain.GameObject.Id, Type = type.ToString(), Mode = mode.ToString(), Falloff = falloff.ToString(), TexelsChanged = changed, LowestHeight = lowest, HighestHeight = highest };
     }
 
     /// <summary>
-    /// Hydraulic erosion over the whole heightmap: simulated water droplets carve channels and deposit
-    /// sediment downhill (Hans Theobald Beyer's particle method). Runs on the editor thread - 50000
+    /// Hydraulic erosion over the whole heightmap or, with position and radius, a circle of it: simulated
+    /// water droplets carve channels and deposit sediment downhill (Hans Theobald Beyer's particle method).
+    /// For a circle, droplets start anywhere in a box around it padded by lifetime + erosionRadius texels,
+    /// flow freely across the circle's edge and stop at the box's; only the changes inside the circle are
+    /// kept, faded by falloff, so the terrain outside it, border included, stays where it was. iterations
+    /// counts droplets for the whole heightmap, and a circle gets its box's share by area, so the same
+    /// settings weather it as much; Droplets says how many ran. Runs on the editor thread - 50000
     /// droplets on a 512 terrain takes about a second. The user can undo this.
     /// </summary>
     /// <param name="iterations">Number of droplets, up to 1000000.</param>
@@ -90,37 +114,73 @@ public static class TerrainSculptTools
     /// <param name="lifetime">Most steps a droplet lives.</param>
     /// <param name="erosionRadius">Radius in texels that each erosion step spreads over.</param>
     /// <param name="seed">Random seed for droplet starting points.</param>
+    /// <param name="position">Centre of the circle to erode as 'x,y,z'. Leave empty for the whole terrain.</param>
+    /// <param name="radius">Circle radius in units. Needed with position; leave it out for the whole terrain.</param>
+    /// <param name="falloff">With position, how the erosion fades to the rim, as terrain_set_height's falloff does. Unused for the whole terrain.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_erode" )]
     public static object Erode( [Sandbox.Range( 1, 1000000 )] int iterations = 50000, float erosionRate = 0.3f, float depositionRate = 0.3f,
         float evaporationRate = 0.01f, float gravity = 4f, float inertia = 0.05f, float capacity = 4f, float minCapacity = 0.01f,
-        [Sandbox.Range( 1, 200 )] int lifetime = 30, [Sandbox.Range( 1, 16 )] int erosionRadius = 3, int seed = 42, string id = "" )
+        [Sandbox.Range( 1, 200 )] int lifetime = 30, [Sandbox.Range( 1, 16 )] int erosionRadius = 3, int seed = 42,
+        string position = "", float? radius = null, TerrainTools.Falloff falloff = TerrainTools.Falloff.Smooth, string id = "" )
     {
+        var at = OptionalPoint( "position", position, "the whole terrain" );
         RequireFinite( "the erosion rates, gravity, inertia and capacities", erosionRate, depositionRate, evaporationRate, gravity, inertia, capacity, minCapacity );
         var (terrain, session) = ForEdit( id );
         var res = terrain.Storage.Resolution;
         var map = terrain.Storage.HeightMap;
+        var region = RegionAt( terrain, at, radius );
 
-        CommitHeights( session, terrain, "Terrain Erode", Whole( terrain ), () =>
+        // A droplet moves at most a texel a step and carves erosionRadius around it, so with this padding every
+        // droplet that could reach the circle starts in the box and lives out its whole path there
+        var box = region is { } r ? Padded( r.Region, lifetime + erosionRadius, res ) : Whole( terrain );
+        var droplets = region is null ? iterations : Math.Max( 1, (int)Math.Round( (double)iterations * box.Width * box.Height / ((double)res * res) ) );
+
+        var changed = 0;
+        CommitHeights( session, terrain, "Terrain Erode", region?.Region ?? box, () =>
         {
             // Normalised floats, so small per-step changes aren't lost to 16-bit rounding
-            var h = map.Select( x => x / (float)ushort.MaxValue ).ToArray();
+            var h = new float[box.Width * box.Height];
+            for ( var y = 0; y < box.Height; y++ )
+                for ( var x = 0; x < box.Width; x++ )
+                    h[y * box.Width + x] = map[(box.Top + y) * res + box.Left + x] / (float)ushort.MaxValue;
+
+            Simulate( h, box.Width, box.Height );
+
+            if ( region is { } b )
+            {
+                changed = BlendHeights( terrain, b, falloff, ( i, _ ) => h[(i / res - box.Top) * box.Width + i % res - box.Left] * terrain.Storage.TerrainHeight );
+                return;
+            }
+
+            for ( var i = 0; i < map.Length; i++ )
+                map[i] = (ushort)MathF.Round( Math.Clamp( h[i], 0f, 1f ) * ushort.MaxValue );
+        } );
+
+        return region is null
+            ? (object)new { Id = terrain.GameObject.Id, Droplets = iterations, LowestHeight = HeightOf( terrain, map.Min() ), HighestHeight = HeightOf( terrain, map.Max() ) }
+            : new { Id = terrain.GameObject.Id, Droplets = droplets, Falloff = falloff.ToString(), TexelsChanged = changed,
+                LowestHeight = HeightOf( terrain, map.Min() ), HighestHeight = HeightOf( terrain, map.Max() ) };
+
+        // Droplets over a width x rows grid; on the whole map it draws the same random numbers in the same order as it always has
+        void Simulate( float[] h, int width, int rows )
+        {
             var brush = ErosionBrush( erosionRadius );
             var rng = new Random( seed );
 
-            for ( var drop = 0; drop < iterations; drop++ )
+            for ( var drop = 0; drop < droplets; drop++ )
             {
-                float px = rng.NextSingle() * (res - 2) + 1, py = rng.NextSingle() * (res - 2) + 1;
+                float px = rng.NextSingle() * (width - 2) + 1, py = rng.NextSingle() * (rows - 2) + 1;
                 float dx = 0, dy = 0, speed = 1, water = 1, sediment = 0;
 
                 for ( var life = 0; life < lifetime; life++ )
                 {
                     int nx = (int)px, ny = (int)py;
-                    if ( nx < 1 || nx >= res - 1 || ny < 1 || ny >= res - 1 ) break;
+                    if ( nx < 1 || nx >= width - 1 || ny < 1 || ny >= rows - 1 ) break;
 
                     float cx = px - nx, cy = py - ny;
-                    var i = ny * res + nx;
-                    float nw = h[i], ne = h[i + 1], sw = h[i + res], se = h[i + res + 1];
+                    var i = ny * width + nx;
+                    float nw = h[i], ne = h[i + 1], sw = h[i + width], se = h[i + width + 1];
 
                     var gx = (ne - nw) * (1 - cy) + (se - sw) * cy;
                     var gy = (sw - nw) * (1 - cx) + (se - ne) * cx;
@@ -133,9 +193,9 @@ public static class TerrainSculptTools
                     else { dx = rng.NextSingle() * 2 - 1; dy = rng.NextSingle() * 2 - 1; }
 
                     float npx = px + dx, npy = py + dy;
-                    if ( npx < 1 || npx >= res - 1 || npy < 1 || npy >= res - 1 ) break;
+                    if ( npx < 1 || npx >= width - 1 || npy < 1 || npy >= rows - 1 ) break;
 
-                    var dh = Bilinear( h, res, npx, npy ) - height;
+                    var dh = Bilinear( h, width, npx, npy ) - height;
                     var cap = Math.Max( -dh * speed * water * capacity, minCapacity );
 
                     if ( sediment > cap || dh > 0 )
@@ -144,8 +204,8 @@ public static class TerrainSculptTools
                         sediment -= deposit;
                         h[i] += deposit * (1 - cx) * (1 - cy);
                         h[i + 1] += deposit * cx * (1 - cy);
-                        h[i + res] += deposit * (1 - cx) * cy;
-                        h[i + res + 1] += deposit * cx * cy;
+                        h[i + width] += deposit * (1 - cx) * cy;
+                        h[i + width + 1] += deposit * cx * cy;
                     }
                     else
                     {
@@ -153,8 +213,8 @@ public static class TerrainSculptTools
                         foreach ( var (bx, by, w) in brush )
                         {
                             int ex = nx + bx, ey = ny + by;
-                            if ( ex < 0 || ex >= res || ey < 0 || ey >= res ) continue;
-                            h[ey * res + ex] = Math.Max( 0, h[ey * res + ex] - erode * w );
+                            if ( ex < 0 || ex >= width || ey < 0 || ey >= rows ) continue;
+                            h[ey * width + ex] = Math.Max( 0, h[ey * width + ex] - erode * w );
                         }
                         sediment += erode;
                     }
@@ -165,12 +225,14 @@ public static class TerrainSculptTools
                     if ( water < 0.001f ) break;
                 }
             }
+        }
+    }
 
-            for ( var i = 0; i < map.Length; i++ )
-                map[i] = (ushort)MathF.Round( Math.Clamp( h[i], 0f, 1f ) * ushort.MaxValue );
-        } );
-
-        return new { Id = terrain.GameObject.Id, Droplets = iterations, LowestHeight = HeightOf( terrain, map.Min() ), HighestHeight = HeightOf( terrain, map.Max() ) };
+    static RectInt Padded( RectInt r, int pad, int res )
+    {
+        int left = Math.Max( 0, r.Left - pad ), top = Math.Max( 0, r.Top - pad );
+        int right = Math.Min( res, r.Left + r.Width + pad ), bottom = Math.Min( res, r.Top + r.Height + pad );
+        return new RectInt( left, top, right - left, bottom - top );
     }
 
     /// <summary>
