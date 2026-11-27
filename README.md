@@ -1,6 +1,6 @@
 # Level Tools
 
-Level Tools is an s&box editor library that adds 67 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, and the project's collision rules. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
+Level Tools is an s&box editor library that adds 68 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, and the project's collision rules with the object tags they act on. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
 
 ## Why not just `run_csharp`?
 
@@ -122,6 +122,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 |---|---|---|
 | `project_get_collision` | Read the project's collision rules: each tag's default result and every tag pair's explicit result. | read only |
 | `project_set_collision_rule` | Set a collision rule and save it to ProjectSettings/Collision.config immediately. | no (returns the old value) |
+| `project_set_tags` | Add and remove a game object's own tags, which collision rules and trace filters act on; on a prefab instance the change is an override. | yes |
 
 ## Licence
 

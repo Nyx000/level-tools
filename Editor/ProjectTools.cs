@@ -8,7 +8,7 @@ using Sandbox.Physics;
 
 namespace LevelTools;
 
-[McpToolset( "project", "Project settings an agent cannot reach cleanly elsewhere - the physics collision rule matrix" )]
+[McpToolset( "project", "Project settings an agent cannot reach cleanly elsewhere - the physics collision rule matrix, and the game object tags its rules act on" )]
 public static class ProjectTools
 {
     /// <summary>
@@ -80,6 +80,58 @@ public static class ProjectTools
             return new { Key = a, Before = before.ToString(), After = result.ToString() };
 
         return new { Key = $"{a}, {b}", Before = before.ToString(), After = result.ToString(), Effective = rules.GetCollisionRule( a, b ).ToString() };
+    }
+
+    /// <summary>
+    /// Add and remove a game object's own tags. Tags are what collision rules (project_set_collision_rule)
+    /// and trace filters (withAnyTags, withoutTags) act on, and an object also carries every tag of its
+    /// parents. Tags are lowercased and trimmed; a tag is 1 to 32 letters, digits, '.', '_' or '-'. Adding a
+    /// tag a parent already carries does nothing, and an inherited tag can only be removed from the parent
+    /// that has it. On a prefab instance the change is an override, which prefab_apply writes to the prefab.
+    /// The user can undo this. Returns the object's own tags Before and After, and the Inherited ones.
+    /// </summary>
+    /// <param name="id">Game object id, from scene_tree or find_game_objects.</param>
+    /// <param name="add">Tags to add, e.g. ['player'].</param>
+    /// <param name="remove">Tags to remove from the object's own tags.</param>
+    [McpTool( "project_set_tags" )]
+    public static object SetTags( string id, string[] add = null, string[] remove = null )
+    {
+        var go = McpHelpers.FindByGuid( id );
+        var toAdd = (add ?? []).Select( GameObjectTag ).ToList();
+        var toRemove = (remove ?? []).Select( GameObjectTag ).ToList();
+
+        if ( toAdd.Count + toRemove.Count == 0 )
+            throw new Exception( "Give tags to add or remove" );
+        if ( toAdd.Intersect( toRemove ).FirstOrDefault() is { } both )
+            throw new Exception( $"'{both}' is in both add and remove - give it in one" );
+
+        var before = OwnTags( go );
+        var session = McpHelpers.SessionOf( go );
+
+        using var sceneScope = session.Scene.Push();
+        // The scope's end refreshes the instance's prefab patch, which diffs the serialized Tags into an override
+        using ( session.UndoScope( "Set Tags" ).WithGameObjectChanges( go, GameObjectUndoFlags.Properties ).Push() )
+        {
+            foreach ( var t in toRemove ) go.Tags.Remove( t );
+            go.Tags.Add( toAdd.ToArray() );
+        }
+
+        // A root's parent is the scene, whose tags objects don't inherit
+        var inherited = go.Parent is null or Scene ? [] : go.Parent.Tags.TryGetAll().Order().ToList();
+        return new { Id = go.Id, Before = before, After = OwnTags( go ), Inherited = inherited };
+    }
+
+    static List<string> OwnTags( GameObject go ) => go.Tags.TryGetAll( false ).Order().ToList();
+
+    // The engine drops an invalid tag with only a console warning, so refuse it here
+    static string GameObjectTag( string tag )
+    {
+        var t = Tag( tag );
+
+        if ( !t.IsValidTag() )
+            throw new Exception( $"'{tag}' isn't a valid tag - use 1 to 32 letters, digits, '.', '_' or '-'" );
+
+        return t;
     }
 
     // Tags are lowercase in the engine, but the rule dictionaries compare as given
