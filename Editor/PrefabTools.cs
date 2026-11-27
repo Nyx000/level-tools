@@ -16,7 +16,8 @@ public static class PrefabTools
     /// Save a game object and its children as a new prefab file, and turn the object into an instance
     /// of it. When the object is already part of a prefab instance, the engine replaces it with a
     /// linked clone, so the returned Id differs from the one given. The file is written immediately;
-    /// the user can undo the change to the scene, but not the file.
+    /// the user can undo the change to the scene, but not the file. Loading true means the engine is still loading
+    /// the new prefab: wait about 3 s before placing it, as the Warning says.
     /// </summary>
     /// <param name="id">Game object id, from scene_tree or find_game_objects.</param>
     /// <param name="path">New prefab path relative to Assets, e.g. 'prefabs/crate.prefab'. Missing folders are created.</param>
@@ -50,8 +51,30 @@ public static class PrefabTools
         if ( result is null )
             throw new Exception( $"The engine couldn't write '{path}' - a prefab can't contain an instance of itself; read_console has the reason" );
 
-        return new { Id = result.Id, Path = result.PrefabInstanceSource, Before = before, After = new { IsInstance = result.IsPrefabInstance } };
+        var response = new Dictionary<string, object>
+        {
+            ["Id"] = result.Id,
+            ["Path"] = result.PrefabInstanceSource,
+            ["Before"] = before,
+            ["After"] = new { IsInstance = result.IsPrefabInstance },
+        };
+
+        // The engine can leave the new prefab a load promise; its late load from the compiled placeholder empties the
+        // prefab for a few seconds (seen right after an instance was turned into a prefab), so the caller is told
+        if ( IsPromise is not null && ResourceLibrary.Get<PrefabFile>( result.PrefabInstanceSource ) is { } file )
+        {
+            var loading = (bool)IsPromise.GetValue( file );
+            response["Loading"] = loading;
+            if ( loading )
+                response["Warning"] = $"The engine is still loading '{path}' - an instance placed in the next few seconds can come out empty; wait about 3 s, then check the instance's children before relying on it";
+        }
+
+        return response;
     }
+
+    // Internal on GameResource; null if the engine renames it, and then Loading is left out rather than guessed
+    static readonly System.Reflection.PropertyInfo IsPromise =
+        typeof( GameResource ).GetProperty( "IsPromise", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic );
 
     /// <summary>
     /// List the prefab instances in the open scene - outermost instances only, so a prefab nested inside
