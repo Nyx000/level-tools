@@ -149,15 +149,22 @@ public static class MeshEdgeTools
 
     /// <summary>
     /// Join two open edges (Open in mesh_get_info, e.g. the rims of holes) with a new face between them.
-    /// The user can undo this. Returns the new face's index.
+    /// The edges can be on two meshes, as with the editor's bridge tool: give idB, and that mesh is merged into
+    /// id's where it stands (its faces keep their places, materials and paint) and its object is removed, so
+    /// two banks built apart can be joined by one deck. The user can undo this, as one step. Returns the new
+    /// face's index; read indices again with mesh_get_info, since a merge renumbers them.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
-    /// <param name="edgeA">The first open edge's index.</param>
-    /// <param name="edgeB">The second open edge's index.</param>
+    /// <param name="edgeA">The first open edge's index, on id's mesh.</param>
+    /// <param name="edgeB">The second open edge's index, on idB's mesh when idB is given, else on id's.</param>
+    /// <param name="idB">Game object id of a second mesh that edgeB is on. Its object must have no children and no component but its MeshComponent, since it is removed.</param>
     [McpTool( "mesh_bridge_edges" )]
-    public static object BridgeEdges( string id, int edgeA, int edgeB )
+    public static object BridgeEdges( string id, int edgeA, int edgeB, string idB = "" )
     {
         var (component, session) = ForEdit( id );
+        if ( !string.IsNullOrWhiteSpace( idB ) )
+            return BridgeAcross( component, session, edgeA, edgeB, idB );
+
         var handles = Edges( component.Mesh, [edgeA, edgeB] );
         if ( handles.Length < 2 )
             throw new Exception( $"Edges {edgeA} and {edgeB} are the same edge - give two different open edges" );
@@ -173,6 +180,47 @@ public static class MeshEdgeTools
             throw Refused( "bridge those edges - they must border different faces" );
 
         return new { Id = component.GameObject.Id, Face = face.Index, Mesh = Counts( component.Mesh ) };
+    }
+
+    // The editor's bridge tool (BridgeTool.OnEnabled) merges the second mesh into a new one with the first, bridges
+    // there and removes the second's object; built aside here, so a refusal leaves both meshes as they were
+    static object BridgeAcross( MeshComponent component, Editor.SceneEditorSession session, int edgeA, int edgeB, string idB )
+    {
+        var (other, otherSession) = ForEdit( idB );
+        if ( other == component )
+            throw new Exception( "idB is the same mesh as id - leave idB out to bridge two edges of one mesh" );
+        if ( otherSession != session )
+            throw new Exception( "id and idB are in different scenes - a bridge joins meshes in one scene" );
+
+        var go = other.GameObject;
+        if ( go.Children.Count > 0 )
+            throw new Exception( $"'{go.Name}' has a child ('{go.Children[0].Name}'), and bridging removes its object - move its children elsewhere first" );
+        if ( go.Components.GetAll().FirstOrDefault( c => c != other ) is { } extra )
+            throw new Exception( $"'{go.Name}' has a {extra.GetType().Name} besides its mesh, and bridging removes its object - remove the component or bridge the other way round" );
+
+        var a = Edges( component.Mesh, [edgeA] )[0];
+        var b = Edges( other.Mesh, [edgeB] )[0];
+        foreach ( var (mesh, edge, name) in new[] { (component.Mesh, a, "id"), (other.Mesh, b, "idB") } )
+        {
+            if ( !mesh.IsEdgeOpen( edge ) )
+                throw new Exception( $"Edge {edge.Index} of {name}'s mesh has faces on both sides - bridging needs two open edges, the ones mesh_get_info marks Open" );
+        }
+
+        var merged = new PolygonMesh { Transform = component.Mesh.Transform };
+        merged.MergeMesh( component.Mesh, Transform.Zero, out _, out var edgesA, out _ );
+        merged.MergeMesh( other.Mesh, component.WorldTransform.ToLocal( other.WorldTransform ), out _, out var edgesB, out _ );
+        if ( !merged.BridgeEdges( FullEdge( merged, edgesA[a] ), FullEdge( merged, edgesB[b] ), out var face ) )
+            throw Refused( "bridge those edges" );
+
+        using var sceneScope = session.Scene.Push();
+        using ( session.UndoScope( "Bridge Edges" ).WithComponentChanges( component ).WithGameObjectDestructions( go ).Push() )
+        {
+            component.Mesh = merged;
+            component.RebuildMesh();
+            go.Destroy();
+        }
+
+        return new { Id = component.GameObject.Id, Face = face.Index, Merged = idB, Mesh = Counts( component.Mesh ) };
     }
 
     /// <summary>
