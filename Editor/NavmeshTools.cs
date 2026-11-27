@@ -170,9 +170,11 @@ public static class NavmeshTools
     /// <summary>
     /// Where the active scene's navmesh is, sampled on an evenly spaced grid laid out as trace_sample_grid's:
     /// points run edge to edge across size, and Heights is row-major (rows along y, columns along x). Each
-    /// height is the navmesh's under or over the point, or null where there is none within 1 unit sideways
-    /// and height up or down; where navmesh layers overlap, the one nearest center.z. Small enough to keep
-    /// as a record of the coverage.
+    /// height is the navmesh's directly under or over the point (within 1 unit sideways) and within height
+    /// of center.z, or null where there is none; where navmesh layers overlap, the layer nearest center.z.
+    /// Small enough to keep as a record of the coverage. Refused while the navmesh is generating or waiting
+    /// for a full rebuild. Tiles rebuilt by navmesh_generate_tile or an area change show no state the tool
+    /// can read, so sample those a few frames later.
     /// </summary>
     /// <param name="center">Grid centre as 'x,y,z'; the navmesh is looked for from z - height to z + height.</param>
     /// <param name="size">Grid extent as 'x,y' in units; each above 0.</param>
@@ -186,13 +188,28 @@ public static class NavmeshTools
         var navMesh = ReadScene().NavMesh;
 
         if ( !navMesh.IsEnabled )
-            throw new Exception( "The scene's navmesh is off - build it with navmesh_generate" );
-        if ( navMesh.IsGenerating )
-            throw new Exception( "The navmesh is generating - wait a moment and check navmesh_get_status" );
+            throw new Exception( "The scene's navmesh is off - turn it on with navmesh_generate or in the scene's NavMesh settings" );
+        if ( navMesh.IsGenerating || navMesh.IsDirty )
+            throw new Exception( "The navmesh is generating or waiting for a full rebuild - wait a moment and check navmesh_get_status" );
 
-        // The engine's nearest-polygon query; a box this narrow only finds navmesh under or over the point
-        var reach = new Vector3( 1, 1, height );
-        var heights = points.Select( p => navMesh.GetClosestPoint( new BBox( p - reach, p + reach ) )?.z ).ToArray();
+        // The nearest-polygon query takes the polygons whose bounds touch the box, then returns the nearest point on
+        // the best one at any distance, so a hit only counts inside the box, as the engine bounds its own ladder
+        // search. Slabs no taller than a step keep a ledge's edge from beating the floor under the point.
+        var slabs = (int)MathF.Ceiling( height / MathF.Max( navMesh.AgentStepSize, 1f ) );
+        var half = height / slabs;
+        var heights = points.Select( p =>
+        {
+            float? best = null;
+            for ( var k = 0; k < slabs; k++ )
+            {
+                var at = p.WithZ( p.z - height + half * (2 * k + 1) );
+                var reach = new Vector3( 1, 1, half );
+                if ( navMesh.GetClosestPoint( new BBox( at - reach, at + reach ) ) is not { } hit ) continue;
+                if ( MathF.Abs( hit.x - p.x ) > 1 || MathF.Abs( hit.y - p.y ) > 1 || MathF.Abs( hit.z - at.z ) > half ) continue;
+                if ( best is null || MathF.Abs( hit.z - p.z ) < MathF.Abs( best.Value - p.z ) ) best = hit.z;
+            }
+            return best;
+        } ).ToArray();
         var found = heights.Where( h => h.HasValue ).Select( h => h.Value ).ToList();
 
         return new
@@ -249,7 +266,8 @@ public static class NavmeshTools
     /// <summary>
     /// Queue navmesh tiles for rebuilding over the next frames - the tile at a position, or every tile
     /// overlapping a box. For open worlds with deferred generation (navmesh_set_defer_generation). Returns
-    /// at once; not undoable. Needs the scene's navmesh on - navmesh_get_status shows IsEnabled.
+    /// at once; not undoable. Needs the scene's navmesh on - navmesh_get_status shows IsEnabled. The rebuild
+    /// sets no flag navmesh_get_status or navmesh_sample_grid can read, so check it a few frames later.
     /// </summary>
     /// <param name="position">A world position inside the tile as 'x,y,z'. Used when the bounds are empty.</param>
     /// <param name="boundsMin">Box minimum corner as 'x,y,z'. Give with boundsMax instead of position.</param>
@@ -360,7 +378,7 @@ public static class NavmeshTools
         var navMesh = ReadScene().NavMesh;
 
         if ( !navMesh.IsEnabled )
-            throw new Exception( "The scene's navmesh is off - build it with navmesh_generate first" );
+            throw new Exception( "The scene's navmesh is off - turn it on with navmesh_generate or in the scene's NavMesh settings" );
 
         var path = navMesh.CalculatePath( new CalculatePathRequest { Start = from, Target = to } );
 
@@ -387,7 +405,7 @@ public static class NavmeshTools
         var navMesh = ActiveSession().Scene.NavMesh;
 
         if ( !navMesh.IsEnabled )
-            throw new Exception( "The scene's navmesh is off, so tile calls would do nothing - turn it on with navmesh_generate or in the scene's NavMesh settings" );
+            throw new Exception( "The scene's navmesh is off - turn it on with navmesh_generate or in the scene's NavMesh settings" );
 
         return navMesh;
     }
