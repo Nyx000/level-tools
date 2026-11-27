@@ -67,19 +67,26 @@ public static class NavmeshTools
 
     /// <summary>
     /// Create a game object with a NavMeshArea - a box volume that blocks the navmesh (the default) or
-    /// marks it with an area definition. Run navmesh_generate afterwards to see the effect. The user
-    /// can undo this. Returns the new object's id.
+    /// marks it with an area definition, such as a higher cost to cross. A navmesh that is already built
+    /// takes the area in by itself over the next frames, without navmesh_generate: it compares its areas
+    /// every update and rebuilds the tiles under a changed one. The user can undo this. Returns the new
+    /// object's id.
     /// </summary>
     /// <param name="position">World position of the box centre as 'x,y,z'. Default origin.</param>
     /// <param name="scale">World scale of the object as 'x,y,z'. The area's box is 100 units a side, so '2,2,1' covers 200x200x100.</param>
-    /// <param name="isBlocker">True stops navmesh generation inside the box entirely.</param>
+    /// <param name="isBlocker">True stops navmesh generation inside the box entirely. Unset means true without an area and false with one.</param>
+    /// <param name="area">Area definition (.navarea) path to mark the box with, from asset_search type:navarea, e.g. 'navigation/thin_ice.navarea'. Empty leaves none.</param>
     /// <param name="name">Name for the new object.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "navmesh_create_area" )]
-    public static object CreateArea( Vector3? position = null, Vector3? scale = null, bool isBlocker = true, string name = "NavMesh Area", string parent = "" )
+    public static object CreateArea( Vector3? position = null, Vector3? scale = null, bool? isBlocker = null, string name = "NavMesh Area", string parent = "", string area = "" )
     {
         Vector3 at = position ?? Vector3.Zero, size = scale ?? Vector3.One;
         RequireFinite( "position and scale", at.x, at.y, at.z, size.x, size.y, size.z );
+        // Resolved before anything is created, so a refused area leaves no object or undo step behind
+        var definition = string.IsNullOrWhiteSpace( area ) ? null : AreaDefinitionAt( area );
+        if ( definition is not null && isBlocker == true )
+            throw new Exception( "A blocker removes the navmesh inside it, so an area definition would do nothing - leave isBlocker unset or false to mark the area with it" );
         var (session, parentGo) = CreationTarget( parent );
 
         using var sceneScope = session.Scene.Push();
@@ -88,10 +95,22 @@ public static class NavmeshTools
         var go = CreateObject( name, at, parentGo );
         if ( scale is { } sc ) go.WorldScale = sc;
 
-        var area = go.Components.Create<NavMeshArea>();
-        area.IsBlocker = isBlocker;
+        var component = go.Components.Create<NavMeshArea>();
+        component.IsBlocker = isBlocker ?? definition is null;
+        component.Area = definition;
 
-        return new { Id = go.Id, Name = go.Name, Parent = ParentId( go ), Position = go.WorldPosition, IsBlocker = area.IsBlocker };
+        return new { Id = go.Id, Name = go.Name, Parent = ParentId( go ), Position = go.WorldPosition, IsBlocker = component.IsBlocker, Area = definition?.ResourcePath };
+    }
+
+    private static NavMeshAreaDefinition AreaDefinitionAt( string path )
+    {
+        if ( ResourceLibrary.Get<NavMeshAreaDefinition>( path ) is { } definition )
+            return definition;
+
+        if ( ResourceLibrary.Get<GameResource>( path ) is { } other )
+            throw new Exception( $"'{path}' is a {other.GetType().Name}, not a navmesh area definition - give a .navarea path from asset_search type:navarea" );
+
+        throw new Exception( $"No navmesh area definition at '{path}' - asset_search type:navarea lists them, or make one with create_asset type:navarea" );
     }
 
     /// <summary>
