@@ -74,7 +74,7 @@ public static class NavmeshTools
     /// </summary>
     /// <param name="position">World position of the box centre as 'x,y,z'. Default origin.</param>
     /// <param name="scale">World scale of the object as 'x,y,z'. The area's box is 100 units a side, so '2,2,1' covers 200x200x100.</param>
-    /// <param name="isBlocker">True stops navmesh generation inside the box entirely. Unset means true without an area and false with one.</param>
+    /// <param name="isBlocker">True stops navmesh generation inside the box entirely. Unset means true without an area and false with one; false needs an area.</param>
     /// <param name="area">Area definition (.navarea) path to mark the box with, from asset_search type:navarea, e.g. 'navigation/thin_ice.navarea'. Empty leaves none.</param>
     /// <param name="name">Name for the new object.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
@@ -87,6 +87,8 @@ public static class NavmeshTools
         var definition = string.IsNullOrWhiteSpace( area ) ? null : AreaDefinitionAt( area );
         if ( definition is not null && isBlocker == true )
             throw new Exception( "A blocker removes the navmesh inside it, so an area definition would do nothing - leave isBlocker unset or false to mark the area with it" );
+        if ( definition is null && isBlocker == false )
+            throw new Exception( "A non-blocking area without an area definition does nothing - give area a .navarea path, or leave isBlocker unset for a blocker" );
         var (session, parentGo) = CreationTarget( parent );
 
         using var sceneScope = session.Scene.Push();
@@ -107,8 +109,12 @@ public static class NavmeshTools
         if ( ResourceLibrary.Get<NavMeshAreaDefinition>( path ) is { } definition )
             return definition;
 
-        if ( ResourceLibrary.Get<GameResource>( path ) is { } other )
-            throw new Exception( $"'{path}' is a {other.GetType().Name}, not a navmesh area definition - give a .navarea path from asset_search type:navarea" );
+        // Materials and other non-game resources needn't be loaded, so a mounted file counts as well
+        var other = ResourceLibrary.Get<Resource>( path )?.GetType().Name
+            ?? (Sandbox.FileSystem.Mounted.FileExists( path ) || Sandbox.FileSystem.Mounted.FileExists( path + "_c" ) ? $"{System.IO.Path.GetExtension( path )} file" : null);
+
+        if ( other is not null )
+            throw new Exception( $"'{path}' is a {other}, not a navmesh area definition - give a .navarea path from asset_search type:navarea" );
 
         throw new Exception( $"No navmesh area definition at '{path}' - asset_search type:navarea lists them, or make one with create_asset type:navarea" );
     }
