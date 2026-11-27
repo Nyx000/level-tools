@@ -18,7 +18,7 @@ public static class MeshEdgeTools
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="edges">Edge indices from mesh_get_info.</param>
-    /// <param name="distance">How far back from each edge to cut, in units. The engine shortens a cut wider than the neighbouring faces.</param>
+    /// <param name="distance">How far back from each edge to cut, in units. The engine shortens a cut wider than the neighbouring faces. Refused where the cuts would cross inside a face; the error names the largest distance that fits.</param>
     /// <param name="segments">Faces across the bevel, 1 to 32.</param>
     /// <param name="shape">-1 to 1. 0 is a straight chamfer or round curve, positive bulges out, negative in.</param>
     [McpTool( "mesh_bevel_edges" )]
@@ -30,6 +30,12 @@ public static class MeshEdgeTools
         RequireFinite( "distance and shape", distance, shape );
         if ( distance <= 0 )
             throw new Exception( "Distance must be above 0" );
+
+        // The engine never checks that a face's new corners stay in order; past this they cross into a bow-tie face
+        // that renders but has no collision
+        var (limit, edge, face) = FoldLimit( component.Mesh, handles );
+        if ( distance >= limit )
+            throw new Exception( $"Distance {distance} folds face {face}: the cuts either side of edge {edge} cross, leaving a face that renders but has no collision - stay under {limit:0.##}" );
 
         var added = new List<FaceHandle>();
         var ok = Edit( session, component, "Bevel Edges", mesh =>
@@ -258,5 +264,52 @@ public static class MeshEdgeTools
         return new { Id = component.GameObject.Id, Vertex = vertex, Previous = previous, Position = position };
     }
 
-    static int[] EdgeIndices( IEnumerable<HalfEdgeHandle> edges ) => edges?.Where( e => e.IsValid ).Select( e => e.Index ).ToArray() ?? [];
+    /// <summary>
+    /// The largest bevel distance before a cut edge of a face shrinks to nothing and turns over, with that edge and face.
+    /// Each cut edge keeps length L - distance * (start + end). Per PolygonMesh.Bevel.cs (26.11.24), an end shared with
+    /// another cut edge moves to where the two cuts cross (tan of half the turn; left in place under 5 degrees), and an end
+    /// beside an edge that isn't cut slides along that edge (-cos of the turn).
+    /// </summary>
+    static (float Limit, int Edge, int Face) FoldLimit( PolygonMesh mesh, HalfEdgeHandle[] edges )
+    {
+        var cut = edges.Select( e => e.Index ).ToHashSet();
+        var worst = (float.PositiveInfinity, -1, -1);
+        var faces = edges.SelectMany( e => new[] { e, mesh.GetOppositeHalfEdge( e ) } )
+            .Where( h => h.IsValid ).Select( mesh.GetHalfEdgeFace ).Where( f => f.IsValid ).Distinct();
+
+        foreach ( var face in faces )
+        {
+            var v = mesh.GetFaceVertices( face );
+            var p = v.Select( mesh.GetVertexPosition ).ToArray();
+            mesh.ComputeFaceNormal( face, out var normal );
+            var n = v.Length;
+            int At( int i ) => (i % n + n) % n;
+            int EdgeAt( int i ) => FullEdge( mesh, mesh.FindEdgeConnectingVertices( v[At( i )], v[At( i + 1 )] ) ).Index;
+            Vector3 Dir( int i ) => (p[At( i + 1 )] - p[At( i )]).Normal;
+
+            float End( int corner, int other )
+            {
+                var (a, b) = (Dir( corner - 1 ), Dir( corner ));
+                var turn = MathF.Atan2( normal.Dot( Vector3.Cross( a, b ) ), a.Dot( b ) );
+                if ( !cut.Contains( EdgeAt( other ) ) )
+                    return -MathF.Cos( turn );
+                return MathF.Abs( turn ) < MathF.PI / 36 ? 0 : MathF.Tan( turn / 2 );
+            }
+
+            for ( var i = 0; i < n; i++ )
+            {
+                if ( !cut.Contains( EdgeAt( i ) ) )
+                    continue;
+
+                var shrink = End( i, i - 1 ) + End( i + 1, i + 1 );
+                var limit = shrink > 0 ? p[i].Distance( p[At( i + 1 )] ) / shrink : float.PositiveInfinity;
+                if ( limit < worst.Item1 )
+                    worst = (limit, EdgeAt( i ), face.Index);
+            }
+        }
+
+        return worst;
+    }
+
+    static int[] EdgeIndices(IEnumerable<HalfEdgeHandle> edges ) => edges?.Where( e => e.IsValid ).Select( e => e.Index ).ToArray() ?? [];
 }
