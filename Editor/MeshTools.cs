@@ -178,7 +178,8 @@ public static class MeshTools
     /// A mesh's faces, edges and vertices with the indices the other mesh tools take, plus its collision
     /// type and local bounds. Positions, normals and bounds are in the object's local space, the space
     /// every mesh edit tool works in. An edge is listed by one of its two half-edge indices; either works.
-    /// Indices can have gaps after faces or vertices are removed.
+    /// Each edge lists the faces it borders: one for an open edge, two otherwise. Indices can have gaps after
+    /// faces or vertices are removed.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="limit">Most faces, edges and vertices to list of each kind. Default 100, max 1000. The counts are always complete.</param>
@@ -212,7 +213,8 @@ public static class MeshTools
             Edges = Edges( mesh ).Take( limit ).Select( e =>
             {
                 mesh.GetEdgeVertices( e, out var a, out var b );
-                return new { e.Index, Vertices = new[] { a.Index, b.Index }, Open = mesh.IsEdgeOpen( e ) };
+                mesh.GetFacesConnectedToEdge( e, out var faceA, out var faceB );
+                return new { e.Index, Vertices = new[] { a.Index, b.Index }, Open = mesh.IsEdgeOpen( e ), Faces = Indices( [faceA, faceB] ) };
             } ).ToArray(),
             Vertices = mesh.VertexHandles.Take( limit ).Select( v => new { v.Index, Position = mesh.GetVertexPosition( v ) } ).ToArray()
         };
