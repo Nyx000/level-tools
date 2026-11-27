@@ -56,7 +56,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `mesh_add_face` | Add a face through existing vertices, such as to close a hole left by mesh_remove_faces. | yes |
 | `mesh_bevel_edges` | Round off edges: replace each with a band of faces cut distance back into its neighbours. | yes |
 | `mesh_bevel_vertices` | Cut corners off: replace each vertex with a small face whose corners sit distance along each edge that met there. | yes |
-| `mesh_bridge_edges` | Join two open edges with a new face. | yes |
+| `mesh_bridge_edges` | Join two open edges with a new face, on one mesh or across two (the second is merged in, as the editor's bridge tool does). | yes |
 | `mesh_clip_faces` | Cut faces along a plane in the object's local space, splitting every face it crosses. | yes |
 | `mesh_connect_vertices` | Split a face by adding an edge between two of its vertices. | yes |
 | `mesh_create_arch` | Create a game object with a closed arch MeshComponent: a half-ellipse band of the given thickness standing on the xy plane, open underneath, running through along y. | yes |
