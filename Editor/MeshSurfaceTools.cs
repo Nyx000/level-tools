@@ -88,9 +88,9 @@ public static class MeshSurfaceTools
 
     /// <summary>
     /// Set the vertex colour of vertices, on every face corner that uses them. It shows only with a material
-    /// whose shader uses vertex colour (blendable.shader); a Warning names the painted faces' materials that
-    /// don't, and the paint is still applied. No Warning is not a guarantee: a blendable material can limit
-    /// the colour to its tint mask. The user can undo this.
+    /// whose shader uses vertex colour (blendable.shader); a Warning names the painted faces' materials whose
+    /// shader doesn't declare vertex-paint colour support, and the paint is still applied. No Warning is not a
+    /// guarantee: a blendable material can limit the colour to its tint mask. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertices">Vertex indices from mesh_get_info.</param>
@@ -100,14 +100,16 @@ public static class MeshSurfaceTools
     {
         var value = Color.Parse( color ) ?? throw new Exception( $"'{color}' isn't a colour - give 'r,g,b,a' as 0-1 floats, '#rrggbb' or a name" );
         return Paint( id, vertices, "Set Vertex Color", ( mesh, corner ) => mesh.SetVertexColor( corner, value ),
-            m => m.Flags.GetInt( "VertexPaintUIPickColor" ) == 1,
-            "won't show vertex colour: the shader doesn't use it - give those faces a blendable.shader material with mesh_set_face_material" );
+            m => m is not null && m.Flags.GetInt( "VertexPaintUIPickColor" ) == 1 ? null
+                : "its shader doesn't declare vertex-paint colour support, so the colour likely won't show - give those faces a blendable.shader material with mesh_set_face_material" );
     }
 
     /// <summary>
     /// Set the blend weights of vertices, on every face corner that uses them - what the editor's vertex
-    /// paint tool writes in Blend mode for materials that blend several layers. A Warning names the painted
-    /// faces' materials that have no layers to blend, and the weights are still written. The user can undo this.
+    /// paint tool writes in Blend mode for materials that blend several layers. x blends in the second layer,
+    /// y the third, z the fourth; w is never read. A Warning names the painted faces' materials that have no
+    /// layers to blend or don't read a non-zero weight, and the weights are still written. No Warning is not a
+    /// guarantee: the layers can look alike. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertices">Vertex indices from mesh_get_info.</param>
@@ -120,13 +122,35 @@ public static class MeshSurfaceTools
             throw new Exception( "Each blend weight must be 0 to 1" );
 
         return Paint( id, vertices, "Set Vertex Blend", ( mesh, corner ) => mesh.SetVertexBlend( corner, new Color( blend.x, blend.y, blend.z, blend.w ) ),
-            m => new[] { 2, 3, 4, 5 }.Any( n => m.Flags.GetInt( $"VertexPaintUI{n}Layer" ) == 1 ),
-            "won't show vertex blend: the material has no layers to blend - give those faces a blendable.shader material with layers (often named *_blend) with mesh_set_face_material" );
+            m => BlendProblem( m, [blend.x, blend.y, blend.z, blend.w] ) );
     }
 
-    // shows reads the shader flags the editor's vertex paint tool reads to decide what a material can paint
-    // (VertexPaintTool.UI.cs). blendable.shader declares them and is the engine shader that reads the mesh's paint.
-    static object Paint( string id, int[] vertices, string undoName, Action<PolygonMesh, HalfEdgeHandle> paint, Func<Material, bool> shows, string wontShow )
+    // blendable.shader reads x from 2 layers, y from 3, z from 4 and never w (blendable.shader, MaterialMultiblend::From)
+    static string BlendProblem( Material material, float[] weights )
+    {
+        var layers = BlendLayers( material );
+        if ( layers == 0 )
+            return "it has no layers to blend, so the weights won't show - give those faces a blendable.shader material with layers (often named *_blend) with mesh_set_face_material";
+
+        var unread = "xyzw".Where( ( _, i ) => weights[i] > 0 && (i == 3 || i >= layers) ).ToArray();
+        return unread.Length == 0 ? null
+            : $"it blends {layers + 1} layers and reads only {string.Join( ", ", "xyz".Take( Math.Min( layers, 3 ) ) )}, so {string.Join( ", ", unread )} won't show - move it to a weight the material reads, or use a material with more layers";
+    }
+
+    // Layers past the base one, counted from the shader flags as the editor's vertex paint tool counts them
+    static int BlendLayers( Material material )
+    {
+        for ( var n = 5; n >= 2; n-- )
+            if ( material is not null && material.Flags.GetInt( $"VertexPaintUI{n}Layer" ) == 1 )
+                return n - 1;
+
+        return 0;
+    }
+
+    // problem gives why a material won't show the paint, or null. The callers read the shader flags the editor's vertex
+    // paint tool reads (VertexPaintTool.UI.cs); blendable.shader declares them and is the engine shader that reads the
+    // mesh's paint. A face with no material renders the default dev material, which shows neither.
+    static object Paint( string id, int[] vertices, string undoName, Action<PolygonMesh, HalfEdgeHandle> paint, Func<Material, string> problem )
     {
         var (component, session) = ForEdit( id );
         var handles = Vertices( component.Mesh, vertices );
@@ -141,8 +165,9 @@ public static class MeshSurfaceTools
         if ( Array.FindIndex( corners, c => c.Length == 0 ) is var lone and >= 0 )
             throw new Exception( $"Vertex {handles[lone].Index} is on no face, so it has no corners to paint" );
 
-        var hidden = corners.SelectMany( c => c ).Select( c => mesh.GetFaceMaterial( mesh.GetHalfEdgeFace( c ) ) )
-            .Distinct().Where( m => m is null || !shows( m ) ).Select( m => m?.ResourcePath ?? "(no material)" ).ToArray();
+        var hidden = corners.SelectMany( c => c ).Select( c => mesh.GetFaceMaterial( mesh.GetHalfEdgeFace( c ) ) ).Distinct()
+            .Select( m => (Name: m?.ResourcePath ?? "(no material, renders the default dev material)", Problem: problem( m )) )
+            .Where( x => x.Problem is not null ).Select( x => $"Faces with {x.Name}: {x.Problem}" ).ToArray();
 
         Edit( session, component, undoName, m =>
         {
@@ -160,7 +185,7 @@ public static class MeshSurfaceTools
         };
 
         if ( hidden.Length > 0 )
-            response["Warning"] = $"Faces with {string.Join( ", ", hidden )} {wontShow}";
+            response["Warning"] = string.Join( "; ", hidden );
 
         return response;
     }
