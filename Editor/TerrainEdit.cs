@@ -154,19 +154,60 @@ internal static class TerrainEdit
     }
 
     /// <summary>A stroke end given as text: blank means none, so the brush is one circle.</summary>
-    internal static Vector3? StrokeEnd( string to )
+    internal static Vector3? StrokeEnd( string to ) => OptionalPoint( "to", to, "one circle" );
+
+    /// <summary>An optional position given as text, as 'x,y,z'; blank means none, which the caller's argument reads as emptyMeans.</summary>
+    internal static Vector3? OptionalPoint( string name, string text, string emptyMeans )
     {
-        if ( string.IsNullOrWhiteSpace( to ) )
+        if ( string.IsNullOrWhiteSpace( text ) )
             return null;
 
-        var parts = to.Split( ',' );
+        var parts = text.Split( ',' );
         var v = new float[3];
         var parsed = parts.Length == 3;
         for ( var i = 0; parsed && i < 3; i++ )
             parsed = float.TryParse( parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v[i] );
 
         return parsed ? new Vector3( v[0], v[1], v[2] )
-            : throw new Exception( $"to '{to}' isn't a position - give it as 'x,y,z', or leave it empty for one circle" );
+            : throw new Exception( $"{name} '{text}' isn't a position - give it as 'x,y,z', or leave it empty for {emptyMeans}" );
+    }
+
+    /// <summary>The circle a whole-heightmap tool is limited to, or null for the whole heightmap when there is no position.</summary>
+    internal static TerrainBrush? RegionAt( Terrain terrain, Vector3? position, float? radius )
+    {
+        // A radius alone would quietly run over the whole terrain, the very thing a region is for avoiding
+        if ( position is not { } at )
+            return radius is null ? null
+                : throw new Exception( "radius only applies with a position - give position as 'x,y,z', or leave radius out for the whole terrain" );
+
+        return BrushAt( terrain, at, radius
+            ?? throw new Exception( $"A region at {at} needs a radius - give radius in units, or leave position empty for the whole terrain" ) );
+    }
+
+    /// <summary>
+    /// Move each texel of a brush from its height toward processed( index, height ) by falloff: full weight takes the
+    /// processed height outright, the rim keeps the old one, and nothing outside the brush is written. Returns how many texels changed.
+    /// </summary>
+    internal static int BlendHeights( Terrain terrain, TerrainBrush brush, TerrainTools.Falloff falloff, Func<int, float, float> processed )
+    {
+        var map = terrain.Storage.HeightMap;
+        var changed = 0;
+
+        brush.ForEach( ( i, _, _, t ) =>
+        {
+            var weight = FalloffWeight( falloff, t );
+            if ( weight <= 0f ) return;
+
+            var current = HeightOf( terrain, map[i] );
+            var full = processed( i, current );
+            var raw = RawOf( terrain, weight >= 1f ? full : current + (full - current) * weight );
+            if ( raw == map[i] ) return;
+
+            map[i] = raw;
+            changed++;
+        } );
+
+        return changed;
     }
 
     // Liang-Barsky: trims segment a-b to the square lo..hi, in doubles so a far end keeps the line's direction; false when it misses
