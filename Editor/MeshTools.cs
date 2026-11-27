@@ -180,6 +180,9 @@ public static class MeshTools
     /// every mesh edit tool works in. An edge is listed by one of its two half-edge indices; either works.
     /// Each edge lists the faces it borders, up to two and without repeats: one for an open edge, two otherwise;
     /// an edge on no face lists none and is open. Indices can have gaps after faces or vertices are removed.
+    /// Each face also gives its texture projection as mesh_set_texture_params takes it; each vertex its paint
+    /// (Color and Blend as r,g,b,a, stored 8 bits a channel; an unpainted corner reads 0,0,0,0), null when its face
+    /// corners disagree.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="limit">Most faces, edges and vertices to list of each kind. Default 100, max 1000. The counts are always complete. Each kind is cut off on its own, so a listed edge can name a face past the limit; it is still a valid index.</param>
@@ -201,13 +204,18 @@ public static class MeshTools
             Faces = mesh.FaceHandles.Take( limit ).Select( f =>
             {
                 mesh.ComputeFaceNormal( f, out var normal );
+                mesh.GetFaceTextureParameters( f, out var axisU, out var axisV, out var scale );
                 return new
                 {
                     f.Index,
                     Material = mesh.GetFaceMaterial( f )?.ResourcePath,
                     Normal = normal,
                     Center = mesh.GetFaceCenter( f ),
-                    Vertices = mesh.GetFaceVertices( f ).Select( v => v.Index ).ToArray()
+                    Vertices = mesh.GetFaceVertices( f ).Select( v => v.Index ).ToArray(),
+                    UAxis = (Vector3)axisU,
+                    VAxis = (Vector3)axisV,
+                    Offset = new Vector2( axisU.w, axisV.w ),
+                    Scale = scale
                 };
             } ).ToArray(),
             Edges = Edges( mesh ).Take( limit ).Select( e =>
@@ -216,8 +224,19 @@ public static class MeshTools
                 mesh.GetFacesConnectedToEdge( e, out var faceA, out var faceB );
                 return new { e.Index, Vertices = new[] { a.Index, b.Index }, Open = mesh.IsEdgeOpen( e ), Faces = Indices( [faceA, faceB] ).Distinct().ToArray() };
             } ).ToArray(),
-            Vertices = mesh.VertexHandles.Take( limit ).Select( v => new { v.Index, Position = mesh.GetVertexPosition( v ) } ).ToArray()
+            Vertices = mesh.VertexHandles.Take( limit ).Select( v =>
+            {
+                var corners = mesh.GetFaceVerticesConnectedToVertex( v, out var all ) ? all.Where( c => mesh.GetHalfEdgeFace( c ).IsValid ).ToArray() : [];
+                return new { v.Index, Position = mesh.GetVertexPosition( v ), Color = Agreed( corners, mesh.GetVertexColor ), Blend = Agreed( corners, mesh.GetVertexBlend ) };
+            } ).ToArray()
         };
+    }
+
+    // Paint lives on face corners; the paint tools write every corner of a vertex, so one value is the usual case
+    static Vector4? Agreed( HalfEdgeMesh.HalfEdgeHandle[] corners, Func<HalfEdgeMesh.HalfEdgeHandle, Color32> read )
+    {
+        var values = corners.Select( c => read( c ) ).Distinct().ToArray();
+        return values.Length == 1 ? (Vector4)values[0].ToColor() : null;
     }
 
     static Vector3 Half( Vector3 size )
