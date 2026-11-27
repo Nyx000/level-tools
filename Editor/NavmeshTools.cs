@@ -149,6 +149,45 @@ public static class NavmeshTools
     }
 
     /// <summary>
+    /// Where the active scene's navmesh is, sampled on an evenly spaced grid laid out as trace_sample_grid's:
+    /// points run edge to edge across size, and Heights is row-major (rows along y, columns along x). Each
+    /// height is the navmesh's under or over the point, or null where there is none within 1 unit sideways
+    /// and height up or down; where navmesh layers overlap, the one nearest center.z. Small enough to keep
+    /// as a record of the coverage.
+    /// </summary>
+    /// <param name="center">Grid centre as 'x,y,z'; the navmesh is looked for from z - height to z + height.</param>
+    /// <param name="size">Grid extent as 'x,y' in units; each above 0.</param>
+    /// <param name="columns">Points along x, 2 to 64.</param>
+    /// <param name="rows">Points along y, 2 to 64. columns times rows is at most 1024.</param>
+    /// <param name="height">How far above and below center.z to look for the navmesh, above 0.</param>
+    [McpTool.ReadOnly( "navmesh_sample_grid" )]
+    public static object SampleGrid( Vector3 center, Vector2 size, int columns = 16, int rows = 16, float height = 100f )
+    {
+        var points = GridPoints( center, size, columns, rows, height );
+        var navMesh = ReadScene().NavMesh;
+
+        if ( !navMesh.IsEnabled )
+            throw new Exception( "The scene's navmesh is off - build it with navmesh_generate" );
+        if ( navMesh.IsGenerating )
+            throw new Exception( "The navmesh is generating - wait a moment and check navmesh_get_status" );
+
+        // The engine's nearest-polygon query; a box this narrow only finds navmesh under or over the point
+        var reach = new Vector3( 1, 1, height );
+        var heights = points.Select( p => navMesh.GetClosestPoint( new BBox( p - reach, p + reach ) )?.z ).ToArray();
+        var found = heights.Where( h => h.HasValue ).Select( h => h.Value ).ToList();
+
+        return new
+        {
+            Columns = columns,
+            Rows = rows,
+            Covered = found.Count,
+            MinZ = found.Count > 0 ? found.Min() : (float?)null,
+            MaxZ = found.Count > 0 ? found.Max() : (float?)null,
+            Heights = heights,
+        };
+    }
+
+    /// <summary>
     /// Build the active scene's whole navmesh from its static and keyframed colliders and wait for it to
     /// finish. Turns the scene's navmesh on if it was off and marks the scene unsaved, since that setting saves with it. Not
     /// undoable; a rebuild replaces the previous mesh. Saving the scene in the editor bakes it to

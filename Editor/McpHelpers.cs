@@ -95,6 +95,29 @@ internal static class McpHelpers
             throw new Exception( $"{name} must be finite - NaN and infinity aren't allowed" );
     }
 
+    internal const int MaxGridPoints = 1024;
+
+    // The sample grids' points, edge to edge across size at center.z: row-major, rows along y, columns along x
+    internal static Vector3[] GridPoints( Vector3 center, Vector2 size, int columns, int rows, float height )
+    {
+        RequireFinite( "center", center.x, center.y, center.z );
+        RequireFinite( "size", size.x, size.y );
+        RequireFinite( "height", height );
+        if ( size.x <= 0 || size.y <= 0 ) throw new Exception( "Both size components must be above 0" );
+        if ( height <= 0 ) throw new Exception( "height must be above 0" );
+        if ( columns < 2 || columns > 64 || rows < 2 || rows > 64 )
+            throw new Exception( "columns and rows must each be 2 to 64" );
+        if ( columns * rows > MaxGridPoints )
+            throw new Exception( $"columns times rows is {columns * rows}, over the {MaxGridPoints} limit - lower one, or sample in tiles" );
+
+        var points = new Vector3[columns * rows];
+        for ( var row = 0; row < rows; row++ )
+            for ( var col = 0; col < columns; col++ )
+                points[row * columns + col] = new Vector3( center.x - size.x / 2 + size.x * col / (columns - 1), center.y - size.y / 2 + size.y * row / (rows - 1), center.z );
+
+        return points;
+    }
+
     internal static void RequirePositive( string name, Vector3 v )
     {
         RequireFinite( name, v.x, v.y, v.z );
