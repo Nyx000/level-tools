@@ -108,8 +108,10 @@ public static class PrefabTools
     /// <summary>
     /// Show how a prefab instance differs from its prefab: the properties overridden on each object and
     /// component, and the objects and components added to the instance. Give any object in the instance;
-    /// the report covers the whole outermost instance. Position, rotation, scale and name on the instance
-    /// root are not counted, as in the inspector.
+    /// the report covers the whole outermost instance. Each entry gives its object's Name and Path, the names
+    /// from the instance root down, e.g. 'Present/Bow' ('' for the root). A transform override is named
+    /// Position, Rotation or Scale, the parent-relative value the prefab file stores. Position, rotation,
+    /// scale and name on the instance root are not counted, as in the inspector.
     /// </summary>
     /// <param name="id">Id of any game object in the instance, from scene_tree or prefab_get_instances.</param>
     [McpTool.ReadOnly( "prefab_get_overrides" )]
@@ -218,25 +220,28 @@ public static class PrefabTools
 
         foreach ( var obj in root.GetAllObjects( false ) )
         {
+            var path = PathFrom( root, obj );
+
             // An instance placed inside another instance counts as added to that one, not to itself
             if ( obj != root && EditorUtility.Prefabs.IsGameObjectAddedToInstance( obj ) )
             {
-                addedObjects.Add( new { obj.Id, obj.Name } );
+                addedObjects.Add( new { obj.Id, obj.Name, Path = path } );
                 continue;
             }
 
             if ( !EditorUtility.Prefabs.IsGameObjectInstanceModified( obj ) ) continue;
 
             // Position, rotation and scale are serialized on the transform, the rest on the object
-            var own = OverriddenProperties( obj.GetSerialized() ).Concat( OverriddenProperties( obj.Transform.GetSerialized() ) ).Distinct().ToList();
+            var transform = OverriddenProperties( obj.Transform.GetSerialized() ).Select( StoredTransformKey );
+            var own = OverriddenProperties( obj.GetSerialized() ).Concat( transform ).Distinct().ToList();
             if ( own.Count > 0 )
-                overrides.Add( new { GameObjectId = obj.Id, Target = "GameObject", ComponentId = (Guid?)null, Properties = own } );
+                overrides.Add( new { GameObjectId = obj.Id, obj.Name, Path = path, Target = "GameObject", ComponentId = (Guid?)null, Properties = own } );
 
             foreach ( var comp in obj.Components.GetAll() )
             {
                 if ( EditorUtility.Prefabs.IsComponentAddedToInstance( comp ) )
                 {
-                    addedComponents.Add( new { GameObjectId = obj.Id, ComponentId = comp.Id, Type = comp.GetType().Name } );
+                    addedComponents.Add( new { GameObjectId = obj.Id, obj.Name, Path = path, ComponentId = comp.Id, Type = comp.GetType().Name } );
                     continue;
                 }
 
@@ -244,7 +249,7 @@ public static class PrefabTools
 
                 var props = OverriddenProperties( comp.GetSerialized() ).ToList();
                 if ( props.Count > 0 )
-                    overrides.Add( new { GameObjectId = obj.Id, Target = comp.GetType().Name, ComponentId = (Guid?)comp.Id, Properties = props } );
+                    overrides.Add( new { GameObjectId = obj.Id, obj.Name, Path = path, Target = comp.GetType().Name, ComponentId = (Guid?)comp.Id, Properties = props } );
             }
         }
 
@@ -262,6 +267,24 @@ public static class PrefabTools
     static IEnumerable<string> OverriddenProperties( SerializedObject so )
     {
         return so.Where( EditorUtility.Prefabs.IsPropertyOverridden ).Select( p => p.Name );
+    }
+
+    // The file stores one key per transform part. The transform shows it twice, as the obsolete world accessor of the
+    // same name and as its Local* property, which the engine matches onto that key (RemapTransformPropertyName)
+    static string StoredTransformKey( string name ) => name switch
+    {
+        "LocalPosition" => "Position",
+        "LocalRotation" => "Rotation",
+        "LocalScale" => "Scale",
+        _ => name,
+    };
+
+    static string PathFrom( GameObject root, GameObject go )
+    {
+        var names = new List<string>();
+        for ( var x = go; x != root; x = x.Parent ) names.Add( x.Name );
+        names.Reverse();
+        return string.Join( "/", names );
     }
 
     // OutermostPrefabInstanceRoot is internal, so walk up to the root the public check recognises
