@@ -146,8 +146,10 @@ public static class TerrainTools
     /// Sculpt a circle of the heightmap, or with to a stroke from position to to, for stream beds, roads and
     /// trenches: one even band along the line, with no bumps where circles would overlap. Set moves heights
     /// toward height, Raise and Lower add or subtract it, Flatten moves them toward the height under position
-    /// and Smooth toward their neighbours' average. Strength and falloff scale the change toward the rim. The
-    /// user can undo this, a stroke in one step. StrokeLength is the distance from position to to, any part
+    /// and Smooth toward their neighbours' average. Strength and falloff scale the change toward the rim.
+    /// Raise and Lower strokes add up where they overlap, so chained legs dip or bulge at their shared ends;
+    /// for a bed that falls along its length, chain Set legs at descending heights. The user can undo this, a
+    /// stroke in one step. StrokeLength is the distance from position to to, any part
     /// off the terrain included. Check the result with terrain_get_height.
     /// </summary>
     /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts.</param>
