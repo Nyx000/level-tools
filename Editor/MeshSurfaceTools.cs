@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Editor.Mcp;
 using HalfEdgeMesh;
@@ -87,7 +88,9 @@ public static class MeshSurfaceTools
 
     /// <summary>
     /// Set the vertex colour of vertices, on every face corner that uses them. It shows only with a material
-    /// whose shader uses vertex colour. The user can undo this.
+    /// whose shader uses vertex colour (blendable.shader); a Warning names the painted faces' materials that
+    /// don't, and the paint is still applied. No Warning is not a guarantee: a blendable material can limit
+    /// the colour to its tint mask. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertices">Vertex indices from mesh_get_info.</param>
@@ -96,12 +99,15 @@ public static class MeshSurfaceTools
     public static object SetVertexColor( string id, int[] vertices, string color )
     {
         var value = Color.Parse( color ) ?? throw new Exception( $"'{color}' isn't a colour - give 'r,g,b,a' as 0-1 floats, '#rrggbb' or a name" );
-        return Paint( id, vertices, "Set Vertex Color", ( mesh, corner ) => mesh.SetVertexColor( corner, value ) );
+        return Paint( id, vertices, "Set Vertex Color", ( mesh, corner ) => mesh.SetVertexColor( corner, value ),
+            m => m.Flags.GetInt( "VertexPaintUIPickColor" ) == 1,
+            "won't show vertex colour: the shader doesn't use it - give those faces a blendable.shader material with mesh_set_face_material" );
     }
 
     /// <summary>
     /// Set the blend weights of vertices, on every face corner that uses them - what the editor's vertex
-    /// paint tool writes in Blend mode for materials that blend several layers. The user can undo this.
+    /// paint tool writes in Blend mode for materials that blend several layers. A Warning names the painted
+    /// faces' materials that have no layers to blend, and the weights are still written. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertices">Vertex indices from mesh_get_info.</param>
@@ -113,10 +119,14 @@ public static class MeshSurfaceTools
         if ( new[] { blend.x, blend.y, blend.z, blend.w }.Any( x => x < 0 || x > 1 ) )
             throw new Exception( "Each blend weight must be 0 to 1" );
 
-        return Paint( id, vertices, "Set Vertex Blend", ( mesh, corner ) => mesh.SetVertexBlend( corner, new Color( blend.x, blend.y, blend.z, blend.w ) ) );
+        return Paint( id, vertices, "Set Vertex Blend", ( mesh, corner ) => mesh.SetVertexBlend( corner, new Color( blend.x, blend.y, blend.z, blend.w ) ),
+            m => new[] { 2, 3, 4, 5 }.Any( n => m.Flags.GetInt( $"VertexPaintUI{n}Layer" ) == 1 ),
+            "won't show vertex blend: the material has no layers to blend - give those faces a blendable.shader material with layers (often named *_blend) with mesh_set_face_material" );
     }
 
-    static object Paint( string id, int[] vertices, string undoName, Action<PolygonMesh, HalfEdgeHandle> paint )
+    // shows reads the shader flags the editor's vertex paint tool reads to decide what a material can paint
+    // (VertexPaintTool.UI.cs). blendable.shader declares them and is the engine shader that reads the mesh's paint.
+    static object Paint( string id, int[] vertices, string undoName, Action<PolygonMesh, HalfEdgeHandle> paint, Func<Material, bool> shows, string wontShow )
     {
         var (component, session) = ForEdit( id );
         var handles = Vertices( component.Mesh, vertices );
@@ -131,6 +141,9 @@ public static class MeshSurfaceTools
         if ( Array.FindIndex( corners, c => c.Length == 0 ) is var lone and >= 0 )
             throw new Exception( $"Vertex {handles[lone].Index} is on no face, so it has no corners to paint" );
 
+        var hidden = corners.SelectMany( c => c ).Select( c => mesh.GetFaceMaterial( mesh.GetHalfEdgeFace( c ) ) )
+            .Distinct().Where( m => m is null || !shows( m ) ).Select( m => m?.ResourcePath ?? "(no material)" ).ToArray();
+
         Edit( session, component, undoName, m =>
         {
             foreach ( var corner in corners.SelectMany( c => c ) )
@@ -139,6 +152,16 @@ public static class MeshSurfaceTools
             return 0;
         } );
 
-        return new { Id = component.GameObject.Id, Vertices = handles.Length, Corners = corners.Sum( c => c.Length ) };
+        var response = new Dictionary<string, object>
+        {
+            ["Id"] = component.GameObject.Id,
+            ["Vertices"] = handles.Length,
+            ["Corners"] = corners.Sum( c => c.Length )
+        };
+
+        if ( hidden.Length > 0 )
+            response["Warning"] = $"Faces with {string.Join( ", ", hidden )} {wontShow}";
+
+        return response;
     }
 }
