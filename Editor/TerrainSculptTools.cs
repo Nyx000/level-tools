@@ -28,7 +28,7 @@ public static class TerrainSculptTools
     /// Ridged makes sharp crests, Billow rounded bumps. The same seed and settings give the same result,
     /// and a circle gets the same pattern a whole-terrain call would put there. Outside the circle nothing
     /// changes, so the terrain's border stays where it was. The user can undo this. Returns the new height
-    /// range, and for a circle Falloff and TexelsChanged (texels whose height changed); follow with terrain_erode for realism.
+    /// range over the whole terrain, and for a circle Falloff and TexelsChanged (texels whose height changed); follow with terrain_erode for realism.
     /// </summary>
     /// <param name="type">Noise shape.</param>
     /// <param name="scale">Noise frequency per heightmap texel. Smaller gives broader features.</param>
@@ -100,10 +100,11 @@ public static class TerrainSculptTools
     /// flow freely across the circle's edge and stop at the box's; only the changes inside the circle are
     /// kept, faded by falloff, so the terrain outside it, border included, stays where it was. iterations
     /// counts droplets for the whole heightmap, and a circle gets its box's share by area, so the same
-    /// settings weather it as much; Droplets says how many ran. Runs on the editor thread - 50000
+    /// settings weather it as much; Droplets says how many ran, and for a circle Falloff and TexelsChanged are added.
+    /// LowestHeight and HighestHeight are over the whole terrain. Runs on the editor thread - 50000
     /// droplets on a 512 terrain takes about a second. The user can undo this.
     /// </summary>
-    /// <param name="iterations">Number of droplets, up to 1000000.</param>
+    /// <param name="iterations">Number of droplets over the whole heightmap, up to 1000000. With a circle it is scaled by the padded box's share of the terrain; Droplets reports the count run.</param>
     /// <param name="erosionRate">How fast droplets pick up sediment, 0 to 1.</param>
     /// <param name="depositionRate">How fast they drop excess sediment, 0 to 1.</param>
     /// <param name="evaporationRate">Water lost per step, 0 to 1.</param>
@@ -131,7 +132,7 @@ public static class TerrainSculptTools
         var map = terrain.Storage.HeightMap;
         var region = RegionAt( terrain, at, radius );
 
-        // A droplet moves at most a texel a step and carves erosionRadius around it, so with this padding every
+        // A droplet moves at most a texel per axis each step and carves erosionRadius around it, so with this padding every
         // droplet that could reach the circle starts in the box and lives out its whole path there
         var box = region is { } r ? Padded( r.Region, lifetime + erosionRadius, res ) : Whole( terrain );
         var droplets = region is null ? iterations : Math.Max( 1, (int)Math.Round( (double)iterations * box.Width * box.Height / ((double)res * res) ) );
