@@ -122,7 +122,7 @@ internal static class TerrainEdit
     }
 
     /// <summary>A circle at world, or with to a stroke from world to to. Off-terrain parts are clipped; refused only when none of it is on the terrain.</summary>
-    internal static TerrainBrush BrushAt( Terrain terrain, Vector3 world, float radius, Vector3? to = null )
+    internal static TerrainBrush BrushAt( Terrain terrain, Vector3 world, float radius, Vector3? to = null, string what = "brush" )
     {
         var end = to ?? world;
         RequireFinite( to is null ? "position and radius" : "position, to and radius", world.x, world.y, world.z, end.x, end.y, end.z, radius );
@@ -133,7 +133,7 @@ internal static class TerrainEdit
         var res = storage.Resolution;
         var texels = Math.Max( 1, (int)(radius / terrain.WorldScale.x / storage.TerrainSize * res) );
         Exception Missed() => new( to is null
-            ? $"A radius {radius} brush at {world} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size"
+            ? $"A radius {radius} {what} at {world} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size"
             : $"A radius {radius} stroke from {world} to {end} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
 
         // Trimmed to the texels the brush could reach, so a far end can't overflow the integer texel maths
@@ -156,19 +156,16 @@ internal static class TerrainEdit
     /// <summary>A stroke end given as text: blank means none, so the brush is one circle.</summary>
     internal static Vector3? StrokeEnd( string to ) => OptionalPoint( "to", to, "one circle" );
 
-    /// <summary>An optional position given as text, as 'x,y,z'; blank means none, which the caller's argument reads as emptyMeans.</summary>
+    /// <summary>
+    /// An optional position given as text, in any form a Vector3 argument takes ('x,y,z', 'x y z', '[x,y,z]');
+    /// blank means none, which the caller's argument reads as emptyMeans.
+    /// </summary>
     internal static Vector3? OptionalPoint( string name, string text, string emptyMeans )
     {
         if ( string.IsNullOrWhiteSpace( text ) )
             return null;
 
-        var parts = text.Split( ',' );
-        var v = new float[3];
-        var parsed = parts.Length == 3;
-        for ( var i = 0; parsed && i < 3; i++ )
-            parsed = float.TryParse( parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v[i] );
-
-        return parsed ? new Vector3( v[0], v[1], v[2] )
+        return Vector3.TryParse( text, CultureInfo.InvariantCulture, out var v ) ? v
             : throw new Exception( $"{name} '{text}' isn't a position - give it as 'x,y,z', or leave it empty for {emptyMeans}" );
     }
 
@@ -181,7 +178,7 @@ internal static class TerrainEdit
                 : throw new Exception( "radius only applies with a position - give position as 'x,y,z', or leave radius out for the whole terrain" );
 
         return BrushAt( terrain, at, radius
-            ?? throw new Exception( $"A region at {at} needs a radius - give radius in units, or leave position empty for the whole terrain" ) );
+            ?? throw new Exception( $"A region at {at} needs a radius - give radius in units, or leave position empty for the whole terrain" ), what: "region" );
     }
 
     /// <summary>
@@ -198,8 +195,9 @@ internal static class TerrainEdit
             var weight = FalloffWeight( falloff, t );
             if ( weight <= 0f ) return;
 
+            // Clamped first: a lerp toward a height past the terrain's range would clip near the centre into a plateau with a hard rim
             var current = HeightOf( terrain, map[i] );
-            var full = processed( i, current );
+            var full = Math.Clamp( processed( i, current ), 0f, terrain.Storage.TerrainHeight );
             var raw = RawOf( terrain, weight >= 1f ? full : current + (full - current) * weight );
             if ( raw == map[i] ) return;
 
