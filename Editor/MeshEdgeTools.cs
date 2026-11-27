@@ -32,10 +32,10 @@ public static class MeshEdgeTools
             throw new Exception( "Distance must be above 0" );
 
         // The engine never checks that a face's new corners stay in order; past this they cross into a bow-tie face
-        // that renders but has no collision
+        // the engine can't triangulate (it lands in PolygonMesh.BadFaces), so it neither renders nor collides
         var (limit, edge, face) = FoldLimit( component.Mesh, handles );
         if ( distance >= limit )
-            throw new Exception( $"Distance {distance} folds face {face}: the cuts either side of edge {edge} cross, leaving a face that renders but has no collision - stay under {limit:0.##}" );
+            throw new Exception( $"Distance {distance} folds face {face}: the cuts either side of edge {edge} cross, leaving a face the engine can't triangulate, so it neither renders nor collides - stay under {limit:0.##}" );
 
         var added = new List<FaceHandle>();
         var ok = Edit( session, component, "Bevel Edges", mesh =>
