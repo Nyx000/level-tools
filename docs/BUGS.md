@@ -211,7 +211,7 @@ LocalTransform = transform;
 
 **Why.** The undo scope recorded GameObjectUndoFlags.Properties, which is 0: it snapshots only the object's own fields, not its components or children. The editor's own Revert Changes menu uses the same flag.
 
-**Fix.** Found and reported to Facepunch, with a fix in pull request #12431. Level Tools' prefab_revert records GameObjectUndoFlags.All. (Facepunch issue [#12429](https://github.com/Facepunch/sbox-public/issues/12429)) (Facepunch pull request [#12431](https://github.com/Facepunch/sbox-public/pull/12431))
+**Fix.** Found and reported to Facepunch, who fixed it on 2026-11-28. Level Tools' prefab_revert records GameObjectUndoFlags.All, so it doesn't need the fix. (Facepunch issue [#12429](https://github.com/Facepunch/sbox-public/issues/12429))
 
 cause: `engine/Sandbox.Engine/Scene/Scene/Scene.Editor.cs:96-102` (sbox-public 26.11.24)
 
