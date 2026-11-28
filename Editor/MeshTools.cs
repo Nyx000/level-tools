@@ -182,7 +182,9 @@ public static class MeshTools
     /// an edge on no face lists none and is open. Indices can have gaps after faces or vertices are removed.
     /// Each face also gives its texture projection as mesh_set_texture_params takes it; each vertex its paint
     /// (Color and Blend as r,g,b,a, stored 8 bits a channel; an unpainted corner reads 0,0,0,0), null when its face
-    /// corners disagree.
+    /// corners disagree. UAxis and VAxis are in world space, unlike the local Normal; the engine derives axes, offset
+    /// and scale again from the face's UVs on load, clone and any transform change, so they can then read differently
+    /// from what was set (axes in the face's plane, unit length) while mapping the same.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="limit">Most faces, edges and vertices to list of each kind. Default 100, max 1000. The counts are always complete. Each kind is cut off on its own, so a listed edge can name a face past the limit; it is still a valid index.</param>
