@@ -37,7 +37,9 @@ public static class MeshSurfaceTools
     /// <summary>
     /// Change how a texture is projected onto faces: the U and V axes it runs along (world space), its
     /// offset in texels and its scale in units per texel. Only the arguments you give change; each face
-    /// keeps the rest of its own. The user can undo this. Returns each face's resulting parameters.
+    /// keeps the rest of its own. The user can undo this. Returns each face's resulting parameters. The engine derives
+    /// axes, offset and scale again from the face's UVs on load, clone and any transform change, so mesh_get_info can
+    /// later report other values that map the same.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="faces">Face indices from mesh_get_info. Empty changes every face.</param>
