@@ -240,7 +240,7 @@ public static class TerrainSculptTools
     /// Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or
     /// Plateau, or a Ridge or Valley line turned by angle. Crater, Ridge and Valley fade to zero over
     /// the outer fifth of the radius, so no shape ends in a wall at its edge. Add raises by the shape, Subtract lowers by it,
-    /// Set replaces heights with it. The user can undo this. Check with terrain_get_height_region.
+    /// Set replaces heights with it. The user can undo this. TexelsChanged counts texels whose height changed. Check with terrain_get_height_region.
     /// </summary>
     /// <param name="position">Centre of the stamp as 'x,y,z'.</param>
     /// <param name="shape">Landform to stamp.</param>
@@ -263,7 +263,7 @@ public static class TerrainSculptTools
         float cos = MathF.Cos( angle.DegreeToRadian() ), sin = MathF.Sin( angle.DegreeToRadian() );
 
         var changed = 0;
-        CommitHeights( session, terrain, $"Terrain Stamp {shape}", brush.Region, () => changed = brush.ForEach( ( i, dx, dy, t ) =>
+        CommitHeights( session, terrain, $"Terrain Stamp {shape}", brush.Region, () => brush.ForEach( ( i, dx, dy, t ) =>
         {
             var dist = t * r;
             var across = -dx * sin + dy * cos;
@@ -282,12 +282,16 @@ public static class TerrainSculptTools
             };
 
             var current = HeightOf( terrain, map[i] );
-            map[i] = RawOf( terrain, mode switch
+            var raw = RawOf( terrain, mode switch
             {
                 StampMode.Set => height * profile,
                 StampMode.Subtract => current - height * MathF.Abs( profile ),
                 _ => current + height * profile
             } );
+            if ( raw == map[i] ) return;
+
+            map[i] = raw;
+            changed++;
         } ) );
 
         return new { Id = terrain.GameObject.Id, Shape = shape.ToString(), Mode = mode.ToString(), TexelsChanged = changed };

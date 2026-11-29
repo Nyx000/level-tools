@@ -152,8 +152,8 @@ public static class TerrainTools
     /// Hardness holds full strength out to that share of the radius before the falloff starts, for a level pad
     /// or floor with a soft edge. Raise and Lower strokes add up where they overlap, so chained legs dip or bulge
     /// at their shared ends; for a bed, road or ramp that falls along its length, give Set a toHeight. The user
-    /// can undo this, a stroke in one step. StrokeLength is the distance from position to to, any part
-    /// off the terrain included. Check the result with terrain_get_height.
+    /// can undo this, a stroke in one step. TexelsChanged counts texels whose height changed; StrokeLength is the
+    /// distance from position to to, any part off the terrain included. Check the result with terrain_get_height.
     /// </summary>
     /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts.</param>
     /// <param name="mode">How heights change.</param>
@@ -163,7 +163,7 @@ public static class TerrainTools
     /// <param name="falloff">How strength fades to the rim, measured from the stroke's line.</param>
     /// <param name="to">Stroke end as 'x,y,z'. Omit or leave empty to sculpt one circle. Parts of the stroke off the terrain are skipped.</param>
     /// <param name="hardness">0 to 1, the share of the radius held at full strength before the falloff starts. 0 fades from the line.</param>
-    /// <param name="toHeight">Set along a stroke only: the target height at to, running evenly from height at position. Omit for one height.</param>
+    /// <param name="toHeight">Set along a stroke only: the target height at to, running evenly from height at position, over any part off the terrain too. Omit for one height.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_set_height" )]
     public static object SetHeight( string position, HeightMode mode = HeightMode.Set, float height = 0f, float radius = 50f,
@@ -192,10 +192,10 @@ public static class TerrainTools
         var source = mode == HeightMode.Smooth ? (ushort[])map.Clone() : map;
 
         var changed = 0;
-        CommitHeights( session, terrain, end is null ? $"Terrain {mode}" : $"Terrain {mode} Stroke", brush.Region, () => changed = brush.ForEach( ( i, dx, dy, t ) =>
+        CommitHeights( session, terrain, end is null ? $"Terrain {mode}" : $"Terrain {mode} Stroke", brush.Region, () => brush.ForEach( ( i, dx, dy, t ) =>
         {
             var weight = strength * FalloffWeight( falloff, hardness >= 1f ? 0f : Math.Max( 0f, (t - hardness) / (1f - hardness) ) );
-            var goal = toHeight is { } last ? height + (last - height) * brush.Along( dx, dy ) : height;
+            var goal = toHeight is { } last ? height + (last - height) * brush.Share( dx, dy ) : height;
 
             var current = HeightOf( terrain, map[i] );
             var target = mode switch
@@ -207,7 +207,11 @@ public static class TerrainTools
                 _ => current + (goal - current) * weight
             };
 
-            map[i] = RawOf( terrain, target );
+            var raw = RawOf( terrain, target );
+            if ( raw == map[i] ) return;
+
+            map[i] = raw;
+            changed++;
         } ) );
 
         return new { Id = terrain.GameObject.Id, Mode = mode.ToString(), StrokeLength = StrokeLength( at, end ), TexelsChanged = changed };

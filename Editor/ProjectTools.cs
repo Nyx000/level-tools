@@ -88,7 +88,7 @@ public static class ProjectTools
     /// parents. Tags are lowercased and trimmed; a tag is 1 to 32 letters, digits, '.', '_' or '-'. Adding a
     /// tag a parent already carries does nothing, and an inherited tag can only be removed from the parent
     /// that has it. On a prefab instance the change is an override, which prefab_apply writes to the prefab.
-    /// The user can undo this. Returns the object's own tags Before and After, and the Inherited ones.
+    /// The user can undo this; a call that changes nothing records no undo step. Returns the object's own tags Before and After, and the Inherited ones.
     /// </summary>
     /// <param name="id">Game object id, from scene_tree or find_game_objects.</param>
     /// <param name="add">Tags to add, e.g. ['player'].</param>
@@ -106,14 +106,19 @@ public static class ProjectTools
             throw new Exception( $"'{both}' is in both add and remove - give it in one" );
 
         var before = OwnTags( go );
-        var session = McpHelpers.SessionOf( go );
 
-        using var sceneScope = session.Scene.Push();
-        // The scope's end refreshes the instance's prefab patch, which diffs the serialized Tags into an override
-        using ( session.UndoScope( "Set Tags" ).WithGameObjectChanges( go, GameObjectUndoFlags.Properties ).Push() )
+        // An undo scope records a step and marks the scene unsaved even when nothing in it changes
+        if ( toRemove.Any( t => go.Tags.Has( t, false ) ) || toAdd.Any( t => !go.Tags.Has( t ) ) )
         {
-            foreach ( var t in toRemove ) go.Tags.Remove( t );
-            go.Tags.Add( toAdd.ToArray() );
+            var session = McpHelpers.SessionOf( go );
+
+            using var sceneScope = session.Scene.Push();
+            // The scope's end refreshes the instance's prefab patch, which diffs the serialized Tags into an override
+            using ( session.UndoScope( "Set Tags" ).WithGameObjectChanges( go, GameObjectUndoFlags.Properties ).Push() )
+            {
+                foreach ( var t in toRemove ) go.Tags.Remove( t );
+                go.Tags.Add( toAdd.ToArray() );
+            }
         }
 
         // A root's parent is the scene, whose tags objects don't inherit

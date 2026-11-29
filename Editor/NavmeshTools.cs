@@ -15,6 +15,9 @@ namespace LevelTools;
 [McpToolset( "navmesh", "AI navigation - build the scene's navmesh, place NavMeshAgent, NavMeshArea and NavMeshLink components, generate or unload tiles, and test paths" )]
 public static class NavmeshTools
 {
+    // Each search runs on the editor thread, and height alone would set how many there are
+    const int MaxGridSearches = 65536;
+
     /// <summary>
     /// Add a NavMeshAgent - to an existing game object when id is given, otherwise to a new one. Unset
     /// properties keep the component defaults. The user can undo this. Returns the game object and
@@ -73,7 +76,7 @@ public static class NavmeshTools
     /// object's id.
     /// </summary>
     /// <param name="position">World position of the box centre as 'x,y,z'. Default origin.</param>
-    /// <param name="scale">World scale of the object as 'x,y,z'. The area's box is 100 units a side, so '2,2,1' covers 200x200x100.</param>
+    /// <param name="scale">World scale of the object as 'x,y,z'. The area's box is 100 units a side, so '2,2,1' covers 200x200x100; each above 0.</param>
     /// <param name="isBlocker">True stops navmesh generation inside the box entirely. Unset means true without an area and false with one; false needs an area.</param>
     /// <param name="area">Area definition (.navarea) path to mark the box with, from asset_search type:navarea, e.g. 'navigation/thin_ice.navarea'. Empty leaves none.</param>
     /// <param name="name">Name for the new object.</param>
@@ -189,7 +192,7 @@ public static class NavmeshTools
     /// <param name="size">Grid extent as 'x,y' in units; each above 0.</param>
     /// <param name="columns">Points along x, 2 to 64.</param>
     /// <param name="rows">Points along y, 2 to 64. columns times rows is at most 1024.</param>
-    /// <param name="height">How far above and below center.z to look for the navmesh, above 0.</param>
+    /// <param name="height">How far above and below center.z to look for the navmesh, above 0. Searched in slabs as tall as the agent's step (18 by default); points times slabs is at most 65536, so 1024 points reach 1152.</param>
     [McpTool.ReadOnly( "navmesh_sample_grid" )]
     public static object SampleGrid( string center, string size, int columns = 16, int rows = 16, float height = 100f )
     {
@@ -204,7 +207,10 @@ public static class NavmeshTools
         // The nearest-polygon query takes the polygons whose bounds touch the box, then returns the nearest point on
         // the best one at any distance, so a hit only counts inside the box, as the engine bounds its own ladder
         // search. Slabs no taller than a step keep a ledge's edge from beating the floor under the point.
-        var slabs = (int)MathF.Ceiling( height / MathF.Max( navMesh.AgentStepSize, 1f ) );
+        var step = MathF.Max( navMesh.AgentStepSize, 1f );
+        var slabs = MathF.Ceiling( height / step );
+        if ( slabs * points.Length > MaxGridSearches )
+            throw new Exception( $"height {height} takes {slabs} searches at each of the {points.Length} points, over the {MaxGridSearches} limit in all - keep height to {MaxGridSearches / points.Length * step} for this grid, or use fewer columns and rows" );
         var half = height / slabs;
         var heights = points.Select( p =>
         {
