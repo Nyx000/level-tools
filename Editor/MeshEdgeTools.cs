@@ -13,16 +13,16 @@ public static class MeshEdgeTools
 {
     /// <summary>
     /// Round off edges: replace each with a band of faces cut distance back into its neighbours. More
-    /// segments make a smoother curve; shape bends the band in or out. The user can undo this. Returns
+    /// segments make a smoother curve; shape sets how round it is. The user can undo this. Returns
     /// the new faces' indices.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="edges">Edge indices from mesh_get_info.</param>
     /// <param name="distance">How far back from each edge to cut, in units. The engine shortens a cut wider than the neighbouring faces. Refused where the cuts would cross inside a face; the error names the largest distance that fits.</param>
     /// <param name="segments">Faces across the bevel, 1 to 32.</param>
-    /// <param name="shape">-1 to 1. 0 is a straight chamfer or round curve, positive bulges out, negative in.</param>
+    /// <param name="shape">0 to 1, needs 2 or more segments. 0 is a flat chamfer, 0.42 a true round, 1 keeps the original sharp corner.</param>
     [McpTool( "mesh_bevel_edges" )]
-    public static object BevelEdges( string id, int[] edges, float distance = 5f, [Sandbox.Range( 1, 32 )] int segments = 1, [Sandbox.Range( -1, 1 )] float shape = 0f )
+    public static object BevelEdges( string id, int[] edges, float distance = 5f, [Sandbox.Range( 1, 32 )] int segments = 1, [Sandbox.Range( 0, 1 )] float shape = 0.42f )
     {
         var (component, session) = ForEdit( id );
         var handles = Edges( component.Mesh, edges );
