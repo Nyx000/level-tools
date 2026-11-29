@@ -16,7 +16,7 @@ public static class MeshSurfaceTools
     /// does. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
-    /// <param name="material">Material asset path, from asset_search type:vmat.</param>
+    /// <param name="material">Material asset path, from asset_search with type 'vmat'.</param>
     /// <param name="faces">Face indices from mesh_get_info. Empty paints every face.</param>
     [McpTool( "mesh_set_face_material" )]
     public static object SetFaceMaterial( string id, string material, int[] faces = null )

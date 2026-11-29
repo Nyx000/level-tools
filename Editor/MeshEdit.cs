@@ -138,7 +138,7 @@ internal static class MeshEdit
     internal static Material LoadMaterial( string path )
     {
         if ( string.IsNullOrWhiteSpace( path ) || !Sandbox.FileSystem.Mounted.FileExists( path ) && !Sandbox.FileSystem.Mounted.FileExists( path + "_c" ) )
-            throw new Exception( $"No material '{path}' - find materials with asset_search type:vmat" );
+            throw new Exception( $"No material '{path}' - find materials with asset_search with type 'vmat'" );
 
         return Material.Load( path );
     }

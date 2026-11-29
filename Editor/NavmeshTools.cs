@@ -208,9 +208,11 @@ public static class NavmeshTools
         // the best one at any distance, so a hit only counts inside the box, as the engine bounds its own ladder
         // search. Slabs no taller than a step keep a ledge's edge from beating the floor under the point.
         var step = MathF.Max( navMesh.AgentStepSize, 1f );
+        var most = MaxGridSearches / points.Length;
         var slabs = MathF.Ceiling( height / step );
-        if ( slabs * points.Length > MaxGridSearches )
-            throw new Exception( $"height {height} takes {slabs} searches at each of the {points.Length} points, over the {MaxGridSearches} limit in all - keep height to {MaxGridSearches / points.Length * step} for this grid, or use fewer columns and rows" );
+        if ( height > most * step )
+            throw new Exception( $"height {height} takes {slabs} searches at each of the {points.Length} points, over the {MaxGridSearches} limit in all - keep height to {most * step} for this grid, or use fewer columns and rows" );
+        slabs = MathF.Min( slabs, most ); // the division can round up past it
         var half = height / slabs;
         var heights = points.Select( p =>
         {

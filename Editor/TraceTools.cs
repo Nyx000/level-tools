@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Editor.Mcp;
 using Sandbox;
 using static LevelTools.McpHelpers;
@@ -22,12 +23,26 @@ public enum TriggerMode
 /// <summary>One ray for trace_multi_ray.</summary>
 public class RaySpec
 {
-    // Nodes, not text: JSON binds an array to a text argument but not to a text property
     /// <summary>Ray start as 'x,y,z'.</summary>
-    public JsonNode From { get; set; }
+    [JsonConverter( typeof( AnyAsText ) )]
+    public string From { get; set; }
 
     /// <summary>Ray end as 'x,y,z'.</summary>
-    public JsonNode To { get; set; }
+    [JsonConverter( typeof( AnyAsText ) )]
+    public string To { get; set; }
+
+    // As the binder gives a text argument: a string as it is, anything else as its JSON
+    class AnyAsText : JsonConverter<string>
+    {
+        public override string Read( ref Utf8JsonReader reader, Type type, JsonSerializerOptions options )
+        {
+            if ( reader.TokenType == JsonTokenType.String ) return reader.GetString();
+            using var json = JsonDocument.ParseValue( ref reader );
+            return json.RootElement.GetRawText();
+        }
+
+        public override void Write( Utf8JsonWriter writer, string value, JsonSerializerOptions options ) => writer.WriteStringValue( value );
+    }
 }
 
 [McpToolset( "trace", "Physics traces with filters - rays, sphere and box casts, ray batches and height grids for placement" )]
@@ -134,8 +149,8 @@ public static class TraceTools
         for ( var i = 0; i < rays.Length; i++ )
         {
             if ( rays[i] is null ) throw new Exception( $"Ray {i} is empty - each ray needs From and To" );
-            var a = RequireVector( $"rays[{i}].From", Text( rays[i].From ) );
-            var b = RequireVector( $"rays[{i}].To", Text( rays[i].To ) );
+            var a = RequireVector( $"rays[{i}].From", rays[i].From );
+            var b = RequireVector( $"rays[{i}].To", rays[i].To );
 
             var t = Filtered( scene.Trace.Ray( a, b ), withAnyTags, withoutTags, ignoreId, triggers );
             results.Add( Result( t.Run(), a ) );
@@ -230,7 +245,4 @@ public static class TraceTools
         RequireFinite( name, v.x, v.y, v.z );
         return v;
     }
-
-    // As the binder gives a text argument: a string as it is, anything else as its JSON
-    static string Text( JsonNode node ) => node is JsonValue ? node.ToString() : node?.ToJsonString();
 }
