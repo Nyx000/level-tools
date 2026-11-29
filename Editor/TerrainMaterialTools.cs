@@ -20,7 +20,7 @@ public static class TerrainMaterialTools
     /// and terrain_blend_materials paint with; a material already in the list keeps its index. The user
     /// can undo this. Find materials with asset_search type:tmat.
     /// </summary>
-    /// <param name="materialPath">Terrain material asset path, e.g. 'materials/terrain/snow_02.tmat'.</param>
+    /// <param name="materialPath">Terrain material asset path, e.g. 'materials/sbox/terrain/grass/terrain_grass_a.tmat'.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_add_material" )]
     public static object AddMaterial( string materialPath, string id = "" )

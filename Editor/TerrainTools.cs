@@ -56,7 +56,7 @@ public static class TerrainTools
         terrain.Storage = storage;
         terrain.Enabled = true;
 
-        return new { Id = go.Id, ComponentId = terrain.Id, Name = go.Name, Parent = ParentId( go ), Position = go.WorldPosition, Size = size, Height = height, Resolution = resolution };
+        return new { Id = go.Id, ComponentId = terrain.Id, Name = go.Name, Parent = ParentOf( go ), Position = go.WorldPosition, Size = size, Height = height, Resolution = resolution };
     }
 
     /// <summary>

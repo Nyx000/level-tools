@@ -84,10 +84,10 @@ internal static class McpHelpers
         return go;
     }
 
-    // A root object's parent is the scene itself
-    internal static Guid? ParentId( GameObject go )
+    // Shaped as the first-party tools' Parent. A root object's parent is the scene itself
+    internal static object ParentOf( GameObject go )
     {
-        return go.Parent is null or Scene ? null : go.Parent.Id;
+        return go.Parent is null or Scene ? null : new { go.Parent.Id, go.Parent.Name };
     }
 
     /// <summary>

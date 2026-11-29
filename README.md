@@ -7,7 +7,7 @@ Level Tools is an s&box editor library that adds 68 tools to the editor's built-
 The editor's own MCP server already lets an agent run arbitrary C# with `run_csharp`, which can reach every one of these systems. Level Tools exists because that route has three gaps:
 
 - **Undo.** Scene edits go through the editor's undo system, so the person working with the agent can step back through each change with Ctrl+Z. Code run through `run_csharp` creates no undo steps. The tools that can't be undone, such as those that write files (a prefab, a heightmap, the collision config), say so in their description and in the Undo column below, and the file writers say what they replaced.
-- **Validation.** Inputs are checked before anything changes: NaN and infinite numbers, paths that escape the project, sizes of zero, tags with spaces, a prefab break on a nested instance. Each refusal says what to do instead, which an agent can act on.
+- **Validation.** Inputs are checked before anything changes: vectors that don't parse, NaN and infinite numbers, paths that escape the project, sizes of zero, tags with spaces, a prefab break on a nested instance. Each refusal says what to do instead, which an agent can act on.
 - **Discoverable schemas.** Every tool has a typed signature and a description, so an agent finds the right tool with `search_tools` and `describe_toolset` instead of guessing engine APIs.
 
 ## Install
@@ -45,7 +45,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `terrain_paint_material` | Paint one material over a circle or along a stroke, hard-edged or with a soft falloff. | yes |
 | `terrain_regenerate_clutter` | Regenerate the objects a ClutterComponent scatters. | no |
 | `terrain_remove_material` | Remove a material from a terrain's list. | yes |
-| `terrain_set_height` | Sculpt a circle of the heightmap, or a stroke along a line for stream beds, roads and trenches; a hard-edged pad, or a bed that falls along its length. | yes |
+| `terrain_set_height` | Sculpt a circle of the heightmap, or a stroke along a line for stream beds, roads and trenches; a level pad with a soft edge, or a bed that falls along its length. | yes |
 | `terrain_set_hole` | Cut a hole through the terrain over a circle, or fill one back in. | yes |
 | `terrain_stamp` | Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or Plateau, or a Ridge or Valley line turned by angle. | yes |
 
@@ -68,7 +68,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `mesh_extend_edges` | Grow new faces out of open edges, each extended amount units outward in the plane of its face - to widen a floor or continue a wall. | yes |
 | `mesh_extrude_faces` | Extrude faces: move them out and join them to where they were with new side faces. | yes |
 | `mesh_flip_faces` | Turn every face of the mesh inside out, reversing its normals - for a mesh that renders inside out or that should be seen from inside, like a room. | yes |
-| `mesh_get_info` | A mesh's faces, edges and vertices with the indices the other mesh tools take, each face's texture projection and each vertex's paint, plus its collision type and local bounds. | read only |
+| `mesh_get_info` | A mesh's faces, edges and vertices with the indices the other mesh tools take, each face's texture projection and each vertex's paint, plus its collision type and local bounds; `include` picks which kinds to list. | read only |
 | `mesh_quad_slice_faces` | Slice faces into a grid of cutsX by cutsY extra cuts, measured along each face's own corners. | yes |
 | `mesh_remove_faces` | Delete faces, leaving a hole with open edges. | yes |
 | `mesh_scale_mesh` | Scale the mesh's vertices about the object's origin, changing its geometry rather than the object's transform (set_game_object does that). | yes |

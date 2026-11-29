@@ -10,6 +10,8 @@ namespace LevelTools;
 [McpToolset( "mesh", "Editable polygon meshes (MeshComponent) in the scene - create blocks, planes, cylinders, wedges and arches, read their faces, edges and vertices, and edit them: extrude, clip, bevel, bridge, slice, materials, texture alignment and vertex colours" )]
 public static class MeshTools
 {
+    public enum MeshPart { Faces, Edges, Vertices }
+
     /// <summary>
     /// Create a game object with a box-shaped MeshComponent centred on position, set up as the editor's
     /// block tool does (static, mesh collision, textures aligned to the grid). The user can undo this.
@@ -188,9 +190,12 @@ public static class MeshTools
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="limit">Most faces, edges and vertices to list of each kind. Default 100, max 1000. The counts are always complete. Each kind is cut off on its own, so a listed edge can name a face past the limit; it is still a valid index.</param>
+    /// <param name="include">Which kinds to list: Faces, Edges, Vertices. Empty lists all three; one left out is null. A large mesh's full listing runs to hundreds of KB.</param>
     [McpTool.ReadOnly( "mesh_get_info" )]
-    public static object GetInfo( string id, [Sandbox.Range( 0, 1000 )] int limit = 100 )
+    public static object GetInfo( string id, [Sandbox.Range( 0, 1000 )] int limit = 100, MeshPart[] include = null )
     {
+        bool Listed( MeshPart part ) => include is null or [] || include.Contains( part );
+
         var component = ForRead( id );
         var mesh = component.Mesh;
         var bounds = mesh.CalculateBounds();
@@ -203,7 +208,7 @@ public static class MeshTools
             component.Collision,
             Mesh = Counts( mesh ),
             Bounds = new { bounds.Mins, bounds.Maxs },
-            Faces = mesh.FaceHandles.Take( limit ).Select( f =>
+            Faces = !Listed( MeshPart.Faces ) ? null : mesh.FaceHandles.Take( limit ).Select( f =>
             {
                 mesh.ComputeFaceNormal( f, out var normal );
                 mesh.GetFaceTextureParameters( f, out var axisU, out var axisV, out var scale );
@@ -220,13 +225,13 @@ public static class MeshTools
                     Scale = scale
                 };
             } ).ToArray(),
-            Edges = Edges( mesh ).Take( limit ).Select( e =>
+            Edges = !Listed( MeshPart.Edges ) ? null : Edges( mesh ).Take( limit ).Select( e =>
             {
                 mesh.GetEdgeVertices( e, out var a, out var b );
                 mesh.GetFacesConnectedToEdge( e, out var faceA, out var faceB );
                 return new { e.Index, Vertices = new[] { a.Index, b.Index }, Open = mesh.IsEdgeOpen( e ), Faces = Indices( [faceA, faceB] ).Distinct().ToArray() };
             } ).ToArray(),
-            Vertices = mesh.VertexHandles.Take( limit ).Select( v =>
+            Vertices = !Listed( MeshPart.Vertices ) ? null : mesh.VertexHandles.Take( limit ).Select( v =>
             {
                 var corners = mesh.GetFaceVerticesConnectedToVertex( v, out var all ) ? all.Where( c => mesh.GetHalfEdgeFace( c ).IsValid ).ToArray() : [];
                 return new { v.Index, Position = mesh.GetVertexPosition( v ), Color = Agreed( corners, mesh.GetVertexColor ), Blend = Agreed( corners, mesh.GetVertexBlend ) };

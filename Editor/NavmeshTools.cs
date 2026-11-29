@@ -65,7 +65,7 @@ public static class NavmeshTools
         if ( updatePosition is { } up ) agent.UpdatePosition = up;
         if ( updateRotation is { } ur ) agent.UpdateRotation = ur;
 
-        return new { Id = go.Id, ComponentId = agent.Id, Name = go.Name, Parent = ParentId( go ), Speed = agent.MaxSpeed, Radius = agent.Radius };
+        return new { Id = go.Id, ComponentId = agent.Id, Name = go.Name, Parent = ParentOf( go ), Speed = agent.MaxSpeed, Radius = agent.Radius };
     }
 
     /// <summary>
@@ -78,7 +78,7 @@ public static class NavmeshTools
     /// <param name="position">World position of the box centre as 'x,y,z'. Default origin.</param>
     /// <param name="scale">World scale of the object as 'x,y,z'. The area's box is 100 units a side, so '2,2,1' covers 200x200x100; each above 0.</param>
     /// <param name="isBlocker">True stops navmesh generation inside the box entirely. Unset means true without an area and false with one; false needs an area.</param>
-    /// <param name="area">Area definition (.navarea) path to mark the box with, from asset_search type:navarea, e.g. 'navigation/thin_ice.navarea'. Empty leaves none.</param>
+    /// <param name="area">Area definition (.navarea) path to mark the box with, from asset_search with type 'navarea', e.g. 'navigation/thin_ice.navarea'. Empty leaves none.</param>
     /// <param name="name">Name for the new object.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "navmesh_create_area" )]
@@ -106,7 +106,7 @@ public static class NavmeshTools
         component.IsBlocker = isBlocker ?? definition is null;
         component.Area = definition;
 
-        return new { Id = go.Id, Name = go.Name, Parent = ParentId( go ), Position = go.WorldPosition, IsBlocker = component.IsBlocker, Area = definition?.ResourcePath };
+        return new { Id = go.Id, Name = go.Name, Parent = ParentOf( go ), Position = go.WorldPosition, IsBlocker = component.IsBlocker, Area = definition?.ResourcePath };
     }
 
     private static NavMeshAreaDefinition AreaDefinitionAt( string path )
@@ -119,9 +119,9 @@ public static class NavmeshTools
             ?? (Sandbox.FileSystem.Mounted.FileExists( path ) || Sandbox.FileSystem.Mounted.FileExists( path + "_c" ) ? $"{System.IO.Path.GetExtension( path )} file" : null);
 
         if ( other is not null )
-            throw new Exception( $"'{path}' is a {other}, not a navmesh area definition - give a .navarea path from asset_search type:navarea" );
+            throw new Exception( $"'{path}' is a {other}, not a navmesh area definition - give a .navarea path from asset_search with type 'navarea'" );
 
-        throw new Exception( $"No navmesh area definition at '{path}' - asset_search type:navarea lists them, or make one with create_asset type:navarea" );
+        throw new Exception( $"No navmesh area definition at '{path}' - asset_search with type 'navarea' lists them, or make one with create_asset and type 'navarea'" );
     }
 
     /// <summary>
@@ -156,7 +156,7 @@ public static class NavmeshTools
         if ( bidirectional is { } bd ) link.IsBiDirectional = bd;
         if ( linkType is not null ) link.Type = linkType;
 
-        return new { Id = go.Id, Name = go.Name, Parent = ParentId( go ), Position = go.WorldPosition, Start = a, End = b, Bidirectional = link.IsBiDirectional,
+        return new { Id = go.Id, Name = go.Name, Parent = ParentOf( go ), Position = go.WorldPosition, Start = a, End = b, Bidirectional = link.IsBiDirectional,
             Type = link.Type?.ResourceName };
     }
 

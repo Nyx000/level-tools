@@ -130,7 +130,7 @@ internal static class MeshEdit
 
     internal static object Created( MeshComponent component )
     {
-        return new { Id = component.GameObject.Id, Name = component.GameObject.Name, Parent = ParentId( component.GameObject ), Position = component.WorldPosition,
+        return new { Id = component.GameObject.Id, Name = component.GameObject.Name, Parent = ParentOf( component.GameObject ), Position = component.WorldPosition,
             Mesh = Counts( component.Mesh ) };
     }
 

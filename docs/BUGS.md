@@ -1,6 +1,6 @@
 # Bugs we hit
 
-Bugs met while building Level Tools and its Christmas Showcase gallery: what we saw, why it happened and what fixed it. The gallery shows the same entries on each station's sign. Code is quoted verbatim from the fix or from the s&box engine source at tag 26.11.24, with tabs as four spaces and the common indent removed. The bugs in s&box that we reported to Facepunch link their issue or pull request.
+Bugs met while building Level Tools and a gallery scene with it: what we saw, why it happened and what fixed it. Code is quoted verbatim from the fix or from the s&box engine source at tag 26.11.24, with tabs as four spaces and the common indent removed. The bugs in s&box that we reported to Facepunch link their issue or pull request.
 
 ## Terrain
 
@@ -52,9 +52,9 @@ var full = processed( i, current );
 
 **What we saw.** terrain_add_material accepted any of the six materials/terrain/*.tmat files, which then painted as the purple error checker.
 
-**Why.** Those six are compiled stubs with no textures (BCRTexture is null). The tool neither refuses nor warns about a material without textures, and its own doc example (TerrainMaterialTools.cs:23) is materials/terrain/snow_02.tmat, one of the stubs.
+**Why.** Those six are compiled stubs with no textures (BCRTexture is null). The tool neither refuses nor warns about a material without textures, and its own doc example was materials/terrain/snow_02.tmat, one of the stubs.
 
-**Fix.** Open. The station uses the cloud package facepunch.terrain_snow_a2 instead.
+**Fix.** Open; the doc example now names a material with textures. The station uses the cloud package facepunch.terrain_snow_a2 instead.
 
 ## Mesh
 
@@ -81,7 +81,7 @@ mesh.SetFaceTextureParameters( face, newU, newV, scale ?? faceScale );
 
 2026-11-25 · Level Tools release review; seen again building the gallery hall · found in review · in Level Tools
 
-**What we saw.** Wall blocks side by side showed a seam where their textures met. Working round it in the hall cost about 60 extra calls.
+**What we saw.** Wall blocks side by side showed a seam where their textures met.
 
 **Why.** Each block's texture is anchored at its own centre (the default offset is minus the centre over the scale). mesh_set_texture_params offsets are in world space, which no tool description said.
 
@@ -136,33 +136,6 @@ after: `Editor/NavmeshTools.cs:132` (level-tools 2df70f6)
 
 ```csharp
 Type = link.Type?.ResourceName };
-```
-
-### The elf stopped in mid-air on a drop link
-
-2026-11-26 · Building the navmesh station: the elf's Try it · found while building · in the gallery
-
-**What we saw.** On a drop link from a window sill, the elf stopped in mid-air at z 42 instead of landing.
-
-**Why.** Our link: its landing sat 10 units in front of the sill, inside the elf's 16-unit radius, so the falling body hit the sill. The engine stops an obstructed drop where it hits, by design: its own test, AnObstructedDropStopsInsteadOfMovingThroughTheObstacle, expects exactly that.
-
-**Fix.** The landing moved 32 units forward, clear of the sill. Nothing to report upstream: the engine behaves as designed.
-
-cause: `engine/Sandbox.Engine/Scene/Components/Game/Npc/Layers/NavigationLayer.cs:464-475` (sbox-public 26.11.24)
-
-```csharp
-if ( KindOf( t.Type ) == Crossing.Drop )
-{
-    var trace = TraceDrop( WorldPosition, position );
-    if ( trace.Hit || trace.StartedSolid )
-    {
-        if ( !trace.StartedSolid )
-        {
-            Agent.SetAgentPosition( trace.EndPosition );
-            Npc.WorldPosition = trace.EndPosition;
-        }
-        AbortLinkTraversal();
-        return;
 ```
 
 ## Prefabs
@@ -251,49 +224,7 @@ var (limit, edge, face) = FoldLimit( component.Mesh, handles );
 if ( distance >= limit )
 ```
 
-### Stepping back from Try it never brought the recorded traces back
-
-2026-11-27 · Building the trace station · found while building · in the gallery
-
-**What we saw.** After the snowball Try it, stepping back through the steps never showed the recorded traces again.
-
-**Why.** The demo disables the station's trace overlay while it runs. Stopping it looked the overlay up with GetComponent<TraceOverlay>(), which skips disabled components, so it found nothing to turn back on.
-
-**Fix.** Fixed in the gallery: the lookup passes includeDisabled: true.
-
-before: `Code/TryIt/SnowballThrow.cs:68` (gallery, before the fix)
-
-```csharp
-if ( GetComponent<TraceOverlay>() is { } overlay ) overlay.Enabled = true;
-```
-
 ## Collision rules
-
-### Tag defaults seemed not to reach physics bodies (our misreading)
-
-2026-11-27 · Collision station: the default-rule step and its review · found in review · in the gallery
-
-**What we saw.** Setting the chimney's default to Ignore let traces through but changed nothing for falling bodies. We first wrote that bodies ignore tag defaults.
-
-**Why.** Native 3D physics shapes carry a hidden 'solid' tag (the engine's comment beside it: "Native 3D physics shapes carry this tag even when their GameObject has no tags"). The project's stock solid and solid Collide pair therefore applies to any two bodies, and the engine falls back to tag defaults only when no pair has an explicit rule (CollisionRules.cs:247-283). Traces read only the objects' own tags, so they took the default.
-
-**Fix.** Fixed in the gallery: the station's last step re-taken, saying every body is also 'solid' and a pair beats a default. The rules board marks such a default 'traces only'.
-
-cause: `engine/Sandbox.Engine/Systems/Physics/2d/PhysicsWorld2d.Trace.cs:12` (sbox-public 26.11.24)
-
-```csharp
-static readonly uint SolidTag = StringToken.FindOrCreate( "solid" );
-```
-
-### Presents grazed the roof on their way down the chimney
-
-2026-11-27 · Exploring the collision station · found while building · in the gallery
-
-**What we saw.** Presents dropped down the chimney grazed the roof's front overhang.
-
-**Why.** The roof overhung the front wall, right under the chute.
-
-**Fix.** Designed out in the gallery's first take: the roof's front sits flush with the wall, and the chimney stands in front of it.
 
 ### Stockings rendered as the red and black error checker
 
@@ -306,52 +237,6 @@ static readonly uint SolidTag = StringToken.FindOrCreate( "solid" );
 **Fix.** Replaced with a wreath in the collision bay. The hall's and the lounge's stockings keep the model, with our own knitted-wool material over it.
 
 ## The gallery hall
-
-### Square patches on every bay stage
-
-2026-11-26 · Lighting the hall, while re-taking the terrain station · found while building · in the gallery
-
-**What we saw.** Square patches on every bay's stage, first taken for blotchy snow.
-
-**Why.** The hall's moonlight cast hard shadows through the window panes; the patches went away with the light off.
-
-**Fix.** Fixed in the gallery: moonlight dimmed from 0.9 to 0.45 with shadows off, a cool fill; later to 0.2, so the lounge reads darker from its doorway.
-
-### Try it threw on stations with no demo
-
-2026-11-26 · Review of the gallery hall · found in review · in the gallery
-
-**What we saw.** Pressing Try it on the terrain or mesh station threw an exception.
-
-**Why.** The Try it button counted as available on every station, and pressing it on one with no demo threw.
-
-**Fix.** Fixed in the gallery: Try it is unavailable on a station with no demo, and the sign hides its pill there.
-
-before: `Code/Steps/StationButton.cs:29-31` (gallery, before the fix)
-
-```csharp
-    StationAction.Next => cursor.CanNext,
-    _ => true,
-};
-```
-
-after: `Code/Steps/StationButton.cs:30-32` (gallery fix)
-
-```csharp
-    StationAction.Next => cursor.CanNext,
-    _ => Stepper.GetComponent<ITryIt>() is not null,
-};
-```
-
-### The build records would have been left out of the published game
-
-2026-11-26 · Review of the step-through · found in review · in the gallery
-
-**What we saw.** publishing_preview listed the step records as excluded from the package.
-
-**Why.** The game reads the records by path, and nothing told the publisher to ship them: the project had no Resources pattern for them.
-
-**Fix.** Fixed in the gallery: the project's Resources ship /showcase/records/*.
 
 ### A chair offered Sit but seated nobody
 

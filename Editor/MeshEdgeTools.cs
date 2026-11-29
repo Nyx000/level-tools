@@ -18,7 +18,7 @@ public static class MeshEdgeTools
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="edges">Edge indices from mesh_get_info.</param>
-    /// <param name="distance">How far back from each edge to cut, in units. The engine shortens a cut wider than the neighbouring faces. Refused where the cuts would cross inside a face; the error names the largest distance that fits.</param>
+    /// <param name="distance">How far back from each edge to cut, in units. The engine shortens a cut wider than the neighbouring faces. Refused where the cuts would cross inside a face; the error names the largest distance that fits. A triangle with two of its edges cut can still turn over just under that distance (43.3 of 44.8 on a 100 unit equilateral one), so check its Normal in mesh_get_info.</param>
     /// <param name="segments">Faces across the bevel, 1 to 32.</param>
     /// <param name="shape">0 to 1, needs 2 or more segments. 0 is a flat chamfer, 0.42 a true round, 1 keeps the original sharp corner.</param>
     [McpTool( "mesh_bevel_edges" )]
@@ -317,7 +317,8 @@ public static class MeshEdgeTools
     /// The largest bevel distance before a cut edge of a face shrinks to nothing and turns over, with that edge and face.
     /// Each cut edge keeps length L - distance * (start + end). Per PolygonMesh.Bevel.cs (26.11.24), an end shared with
     /// another cut edge moves to where the two cuts cross (tan of half the turn; left in place under 5 degrees), and an end
-    /// beside an edge that isn't cut slides along that edge (-cos of the turn).
+    /// beside an edge that isn't cut slides along that edge (-cos of the turn). Approximate: each cut edge is tested alone, so a
+    /// triangle's corner between two cuts can pass its third edge first, and the engine's own cap per edge isn't counted.
     /// </summary>
     static (float Limit, int Edge, int Face) FoldLimit( PolygonMesh mesh, HalfEdgeHandle[] edges )
     {

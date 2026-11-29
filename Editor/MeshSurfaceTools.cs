@@ -113,14 +113,14 @@ public static class MeshSurfaceTools
 
     /// <summary>
     /// Set the blend weights of vertices, on every face corner that uses them - what the editor's vertex
-    /// paint tool writes in Blend mode for materials that blend several layers. x blends in the second layer,
-    /// y the third, z the fourth; w is never read. A Warning names the painted faces' materials that have no
+    /// paint tool writes in Blend mode for materials that blend several layers. r blends in the second layer,
+    /// g the third, b the fourth; a is never read. A Warning names the painted faces' materials that have no
     /// layers to blend or don't read a non-zero weight, and the weights are still written. No Warning is not a
     /// guarantee: the layers can look alike. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertices">Vertex indices from mesh_get_info.</param>
-    /// <param name="blend">Weights as 'r,g,b,a', each 0 to 1.</param>
+    /// <param name="blend">All four weights as 'r,g,b,a', each 0 to 1.</param>
     [McpTool( "mesh_set_vertex_blend" )]
     public static object SetVertexBlend( string id, int[] vertices, string blend )
     {
@@ -133,16 +133,16 @@ public static class MeshSurfaceTools
             m => BlendProblem( m, [w.x, w.y, w.z, w.w] ) );
     }
 
-    // blendable.shader reads x from 2 layers, y from 3, z from 4 and never w (blendable.shader, MaterialMultiblend::From)
+    // blendable.shader reads r from 2 layers, g from 3, b from 4 and never a (as x, y, z, w; blendable.shader, MaterialMultiblend::From)
     static string BlendProblem( Material material, float[] weights )
     {
         var layers = BlendLayers( material );
         if ( layers == 0 )
             return "it has no layers to blend, so the weights won't show - give those faces a blendable.shader material with layers (often named *_blend) with mesh_set_face_material";
 
-        var unread = "xyzw".Where( ( _, i ) => weights[i] > 0 && (i == 3 || i >= layers) ).ToArray();
+        var unread = "rgba".Where( ( _, i ) => weights[i] > 0 && (i == 3 || i >= layers) ).ToArray();
         return unread.Length == 0 ? null
-            : $"it blends {layers + 1} layers and reads only {string.Join( ", ", "xyz".Take( Math.Min( layers, 3 ) ) )}, so {string.Join( ", ", unread )} won't show - move it to a weight the material reads, or use a material with more layers";
+            : $"it blends {layers + 1} layers and reads only {string.Join( ", ", "rgb".Take( Math.Min( layers, 3 ) ) )}, so {string.Join( ", ", unread )} won't show - move it to a weight the material reads, or use a material with more layers";
     }
 
     // Layers past the base one, counted from the shader flags as the editor's vertex paint tool counts them

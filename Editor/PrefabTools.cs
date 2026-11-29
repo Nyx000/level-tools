@@ -174,8 +174,8 @@ public static class PrefabTools
         var before = Overrides( go );
 
         using var sceneScope = session.Scene.Push();
-        // The editor's own Revert Changes pushes a Properties scope: it records an undo step, but that step restores
-        // nothing for component or child overrides (Facepunch/sbox-public#12429), so capture components and children too
+        // A Properties scope's undo step restores nothing for component or child overrides, so capture components and
+        // children too. The editor's own Revert Changes used one until Facepunch/sbox-public#12429 was fixed.
         using ( session.UndoScope( "Revert Changes" ).WithGameObjectChanges( go, GameObjectUndoFlags.All ).Push() )
         {
             EditorUtility.Prefabs.RevertGameObjectInstanceChanges( go );

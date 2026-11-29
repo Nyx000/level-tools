@@ -102,7 +102,8 @@ public static class TerrainSculptTools
     /// counts droplets for the whole heightmap, and a circle gets its box's share by area, so the same
     /// settings weather it as much; Droplets says how many ran, and for a circle Falloff and TexelsChanged are added.
     /// LowestHeight and HighestHeight are over the whole terrain. Runs on the editor thread - 50000
-    /// droplets on a 512 terrain takes about a second. The user can undo this.
+    /// droplets on a 512 terrain takes about a second; the cost grows with iterations, lifetime and the square
+    /// of erosionRadius, so near their maximums together it blocks the editor. The user can undo this.
     /// </summary>
     /// <param name="iterations">Number of droplets over the whole heightmap, up to 1000000. With a circle it is scaled by the padded box's share of the terrain; Droplets reports the count run.</param>
     /// <param name="erosionRate">How fast droplets pick up sediment, 0 to 1.</param>

@@ -14,7 +14,9 @@ public static class ProjectTools
     /// <summary>
     /// Read the project's collision rules: each tag's default result and every tag pair's explicit result.
     /// A pair's rule wins over the defaults; with no pair, the less colliding of the two defaults applies,
-    /// and Unset means Collide. Give two tags to also get the Effective result between them.
+    /// and Unset means Collide. Give two tags to also get the Effective result between them. It compares only
+    /// those two: colliders also carry a hidden 'solid' tag, so a solid, solid pair (a new project has one) beats
+    /// tag defaults between bodies.
     /// </summary>
     /// <param name="tagA">First tag, for the Effective result. Optional.</param>
     /// <param name="tagB">Second tag, for the Effective result. Optional.</param>
@@ -39,8 +41,9 @@ public static class ProjectTools
 
     /// <summary>
     /// Set a collision rule and save it to ProjectSettings/Collision.config immediately. With tagB, sets the
-    /// rule for that pair of tags (order doesn't matter); without it, sets tagA's default. Unset removes the
-    /// entry. Tags are lowercased and trimmed. The user cannot undo this - to undo it, set the returned
+    /// rule for that pair of tags (order doesn't matter); without it, sets tagA's default. Colliders also carry a
+    /// hidden 'solid' tag, so while a solid, solid pair exists (a new project has one) a default doesn't change what
+    /// bodies do - set a pair. Unset removes the entry. Tags are lowercased and trimmed. The user cannot undo this - to undo it, set the returned
     /// Before value back.
     /// </summary>
     /// <param name="tagA">A tag, e.g. 'player'.</param>
