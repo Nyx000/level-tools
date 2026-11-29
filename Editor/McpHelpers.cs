@@ -1,6 +1,8 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Editor;
 using Sandbox;
 
@@ -87,6 +89,39 @@ internal static class McpHelpers
     {
         return go.Parent is null or Scene ? null : go.Parent.Id;
     }
+
+    /// <summary>
+    /// A vector given as text. Vector arguments are text because the engine's JSON reads blank or malformed text as zero,
+    /// which would act on the world origin. Every form the type's JSON reads still works: 'x,y,z', 'x y z', '[x,y,z]' and arrays.
+    /// </summary>
+    internal static T Vector<T>( string name, string text, string orElse = "" ) where T : struct, IParsable<T>
+    {
+        var given = text;
+
+        // Vector2's JSON, unlike the others', also reads {"x":1,"y":2}; a missing part leaves one number, which is refused
+        if ( typeof( T ) == typeof( Vector2 ) && text?.TrimStart().StartsWith( '{' ) == true && Json.TryDeserialize<JsonObject>( text, out var o ) )
+            text = $"{o["x"]},{o["y"]}";
+
+        if ( T.TryParse( text, CultureInfo.InvariantCulture, out var v ) )
+            return v;
+
+        var (what, form) = v switch
+        {
+            Vector2 => ("a pair of numbers", "x,y"),
+            Vector4 => ("four numbers", "r,g,b,a"),
+            Angles => ("an angle", "pitch,yaw,roll"),
+            _ => ("a position or vector", "x,y,z")
+        };
+        throw new Exception( $"{name} '{given}' isn't {what} - give it as '{form}'{orElse}" );
+    }
+
+    /// <summary>An optional vector given as text; blank means none, which the caller's argument reads as emptyMeans.</summary>
+    internal static T? OptionalVector<T>( string name, string text, string emptyMeans ) where T : struct, IParsable<T>
+        => string.IsNullOrWhiteSpace( text ) ? null : Vector<T>( name, text, $", or leave it empty for {emptyMeans}" );
+
+    internal static Vector3 Point( string name, string text ) => Vector<Vector3>( name, text );
+
+    internal static Vector3? OptionalPoint( string name, string text, string emptyMeans ) => OptionalVector<Vector3>( name, text, emptyMeans );
 
     // Engine JSON accepts NaN and infinity, and every comparison with NaN is false, so no range check stops them
     internal static void RequireFinite( string name, params float[] values )

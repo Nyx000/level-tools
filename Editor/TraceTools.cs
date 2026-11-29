@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Editor.Mcp;
 using Sandbox;
 using static LevelTools.McpHelpers;
@@ -21,11 +22,12 @@ public enum TriggerMode
 /// <summary>One ray for trace_multi_ray.</summary>
 public class RaySpec
 {
+    // Nodes, not text: JSON binds an array to a text argument but not to a text property
     /// <summary>Ray start as 'x,y,z'.</summary>
-    public Vector3 From { get; set; }
+    public JsonNode From { get; set; }
 
     /// <summary>Ray end as 'x,y,z'.</summary>
-    public Vector3 To { get; set; }
+    public JsonNode To { get; set; }
 }
 
 [McpToolset( "trace", "Physics traces with filters - rays, sphere and box casts, ray batches and height grids for placement" )]
@@ -45,14 +47,13 @@ public static class TraceTools
     /// <param name="ignoreId">Game object id whose whole hierarchy the trace passes through, e.g. the object being placed.</param>
     /// <param name="triggers">Ignore (default), Include or Only trigger colliders.</param>
     [McpTool.ReadOnly( "trace_ray" )]
-    public static object Ray( Vector3 from, Vector3 to, string[] withAnyTags = null, string[] withoutTags = null,
+    public static object Ray( string from, string to, string[] withAnyTags = null, string[] withoutTags = null,
         string ignoreId = "", TriggerMode triggers = TriggerMode.Ignore )
     {
-        RequireVector( "from", from );
-        RequireVector( "to", to );
+        var (a, b) = (RequireVector( "from", from ), RequireVector( "to", to ));
 
-        var t = Filtered( ReadScene().Trace.Ray( from, to ), withAnyTags, withoutTags, ignoreId, triggers );
-        return Result( t.Run(), from );
+        var t = Filtered( ReadScene().Trace.Ray( a, b ), withAnyTags, withoutTags, ignoreId, triggers );
+        return Result( t.Run(), a );
     }
 
     /// <summary>
@@ -68,16 +69,15 @@ public static class TraceTools
     /// <param name="ignoreId">Game object id whose whole hierarchy the trace passes through.</param>
     /// <param name="triggers">Ignore (default), Include or Only trigger colliders.</param>
     [McpTool.ReadOnly( "trace_sphere_cast" )]
-    public static object SphereCast( Vector3 from, Vector3 to, float radius, string[] withAnyTags = null, string[] withoutTags = null,
+    public static object SphereCast( string from, string to, float radius, string[] withAnyTags = null, string[] withoutTags = null,
         string ignoreId = "", TriggerMode triggers = TriggerMode.Ignore )
     {
-        RequireVector( "from", from );
-        RequireVector( "to", to );
+        var (a, b) = (RequireVector( "from", from ), RequireVector( "to", to ));
         RequireFinite( "radius", radius );
         if ( radius <= 0 ) throw new Exception( "radius must be above 0 - use trace_ray for a zero-width trace" );
 
-        var t = Filtered( ReadScene().Trace.Sphere( radius, from, to ), withAnyTags, withoutTags, ignoreId, triggers );
-        return Result( t.Run(), from );
+        var t = Filtered( ReadScene().Trace.Sphere( radius, a, b ), withAnyTags, withoutTags, ignoreId, triggers );
+        return Result( t.Run(), a );
     }
 
     /// <summary>
@@ -94,21 +94,22 @@ public static class TraceTools
     /// <param name="ignoreId">Game object id whose whole hierarchy the trace passes through.</param>
     /// <param name="triggers">Ignore (default), Include or Only trigger colliders.</param>
     [McpTool.ReadOnly( "trace_box_cast" )]
-    public static object BoxCast( Vector3 from, Vector3 to, Vector3 size, Angles? rotation = null, string[] withAnyTags = null,
+    public static object BoxCast( string from, string to, string size, string rotation = "", string[] withAnyTags = null,
         string[] withoutTags = null, string ignoreId = "", TriggerMode triggers = TriggerMode.Ignore )
     {
-        RequireVector( "from", from );
-        RequireVector( "to", to );
-        RequirePositive( "size", size );
+        var (a, b) = (RequireVector( "from", from ), RequireVector( "to", to ));
+        var box = Point( "size", size );
+        RequirePositive( "size", box );
+        var angles = OptionalVector<Angles>( "rotation", rotation, "an axis-aligned box" );
 
-        var t = ReadScene().Trace.Ray( from, to ).Size( size );
-        if ( rotation is { } r )
+        var t = ReadScene().Trace.Ray( a, b ).Size( box );
+        if ( angles is { } r )
         {
             RequireFinite( "rotation", r.pitch, r.yaw, r.roll );
             t = t.Rotated( r.ToRotation() );
         }
 
-        return Result( Filtered( t, withAnyTags, withoutTags, ignoreId, triggers ).Run(), from );
+        return Result( Filtered( t, withAnyTags, withoutTags, ignoreId, triggers ).Run(), a );
     }
 
     /// <summary>
@@ -133,11 +134,11 @@ public static class TraceTools
         for ( var i = 0; i < rays.Length; i++ )
         {
             if ( rays[i] is null ) throw new Exception( $"Ray {i} is empty - each ray needs From and To" );
-            RequireVector( $"rays[{i}].From", rays[i].From );
-            RequireVector( $"rays[{i}].To", rays[i].To );
+            var a = RequireVector( $"rays[{i}].From", Text( rays[i].From ) );
+            var b = RequireVector( $"rays[{i}].To", Text( rays[i].To ) );
 
-            var t = Filtered( scene.Trace.Ray( rays[i].From, rays[i].To ), withAnyTags, withoutTags, ignoreId, triggers );
-            results.Add( Result( t.Run(), rays[i].From ) );
+            var t = Filtered( scene.Trace.Ray( a, b ), withAnyTags, withoutTags, ignoreId, triggers );
+            results.Add( Result( t.Run(), a ) );
         }
 
         return new { Count = results.Count, Results = results };
@@ -159,10 +160,10 @@ public static class TraceTools
     /// <param name="ignoreId">Game object id whose whole hierarchy the rays pass through.</param>
     /// <param name="triggers">Ignore (default), Include or Only trigger colliders.</param>
     [McpTool.ReadOnly( "trace_sample_grid" )]
-    public static object SampleGrid( Vector3 center, Vector2 size, int columns = 16, int rows = 16, float height = 10000f,
+    public static object SampleGrid( string center, string size, int columns = 16, int rows = 16, float height = 10000f,
         string[] withAnyTags = null, string[] withoutTags = null, string ignoreId = "", TriggerMode triggers = TriggerMode.Ignore )
     {
-        var points = GridPoints( center, size, columns, rows, height );
+        var points = GridPoints( Point( "center", center ), Vector<Vector2>( "size", size ), columns, rows, height );
 
         var scene = ReadScene();
         var heights = new float?[points.Length];
@@ -223,5 +224,13 @@ public static class TraceTools
         };
     }
 
-    static void RequireVector( string name, Vector3 v ) => RequireFinite( name, v.x, v.y, v.z );
+    static Vector3 RequireVector( string name, string text )
+    {
+        var v = Point( name, text );
+        RequireFinite( name, v.x, v.y, v.z );
+        return v;
+    }
+
+    // As the binder gives a text argument: a string as it is, anything else as its JSON
+    static string Text( JsonNode node ) => node is JsonValue ? node.ToString() : node?.ToJsonString();
 }

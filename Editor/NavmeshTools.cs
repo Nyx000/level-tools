@@ -31,11 +31,11 @@ public static class NavmeshTools
     /// <param name="updateRotation">Whether the agent turns the game object to face its movement.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent. Only for a new object, not with id.</param>
     [McpTool( "navmesh_create_agent" )]
-    public static object CreateAgent( string id = "", string name = "NavMesh Agent", Vector3? position = null,
+    public static object CreateAgent( string id = "", string name = "NavMesh Agent", string position = "",
         float? height = null, float? radius = null, float? speed = null, float? acceleration = null,
         bool? updatePosition = null, bool? updateRotation = null, string parent = "" )
     {
-        var at = position ?? Vector3.Zero;
+        var at = OptionalPoint( "position", position, "the origin" ) ?? Vector3.Zero;
         RequireFinite( "position, height, radius, speed and acceleration", at.x, at.y, at.z, height ?? 0, radius ?? 0, speed ?? 0, acceleration ?? 0 );
 
         if ( !string.IsNullOrWhiteSpace( id ) && !string.IsNullOrWhiteSpace( parent ) )
@@ -79,10 +79,12 @@ public static class NavmeshTools
     /// <param name="name">Name for the new object.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "navmesh_create_area" )]
-    public static object CreateArea( Vector3? position = null, Vector3? scale = null, bool? isBlocker = null, string name = "NavMesh Area", string parent = "", string area = "" )
+    public static object CreateArea( string position = "", string scale = "", bool? isBlocker = null, string name = "NavMesh Area", string parent = "", string area = "" )
     {
-        Vector3 at = position ?? Vector3.Zero, size = scale ?? Vector3.One;
-        RequireFinite( "position and scale", at.x, at.y, at.z, size.x, size.y, size.z );
+        var at = OptionalPoint( "position", position, "the origin" ) ?? Vector3.Zero;
+        var size = OptionalPoint( "scale", scale, "1,1,1" );
+        RequireFinite( "position", at.x, at.y, at.z );
+        RequirePositive( "scale", size ?? Vector3.One );
         // Resolved before anything is created, so a refused area leaves no object or undo step behind
         var definition = string.IsNullOrWhiteSpace( area ) ? null : AreaDefinitionAt( area );
         if ( definition is not null && isBlocker == true )
@@ -95,7 +97,7 @@ public static class NavmeshTools
         using var undoScope = session.UndoScope( "Create NavMesh Area" ).WithGameObjectCreations().Push();
 
         var go = CreateObject( name, at, parentGo );
-        if ( scale is { } sc ) go.WorldScale = sc;
+        if ( size is { } sc ) go.WorldScale = sc;
 
         var component = go.Components.Create<NavMeshArea>();
         component.IsBlocker = isBlocker ?? definition is null;
@@ -131,13 +133,14 @@ public static class NavmeshTools
     /// <param name="type">The engine link type agents and animation pick the crossing by: jump, drop, ladder, climb, crawl, interact or teleport. Empty leaves a plain link that every agent takes. Stock NPCs only cross jump, drop, ladder and climb links, so crawl, interact and teleport need an agent set up to allow them.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Start and end stay world positions: the object keeps its world transform under the parent.</param>
     [McpTool( "navmesh_create_link" )]
-    public static object CreateLink( Vector3 start, Vector3 end, bool? bidirectional = null, string name = "NavMesh Link", string type = "", string parent = "" )
+    public static object CreateLink( string start, string end, bool? bidirectional = null, string name = "NavMesh Link", string type = "", string parent = "" )
     {
-        RequireFinite( "start and end", start.x, start.y, start.z, end.x, end.y, end.z );
+        var (a, b) = (Point( "start", start ), Point( "end", end ));
+        RequireFinite( "start and end", a.x, a.y, a.z, b.x, b.y, b.z );
         // Resolved before anything is created, so a refused type leaves no object or undo step behind
         var linkType = string.IsNullOrWhiteSpace( type ) ? null : LinkTypeNamed( type );
         var (session, parentGo) = CreationTarget( parent );
-        var midpoint = (start + end) / 2f;
+        var midpoint = (a + b) / 2f;
 
         using var sceneScope = session.Scene.Push();
         using var undoScope = session.UndoScope( "Create NavMesh Link" ).WithGameObjectCreations().Push();
@@ -145,12 +148,12 @@ public static class NavmeshTools
         var go = CreateObject( name, midpoint, parentGo );
 
         var link = go.Components.Create<NavMeshLink>();
-        link.LocalStartPosition = start - midpoint;
-        link.LocalEndPosition = end - midpoint;
+        link.LocalStartPosition = a - midpoint;
+        link.LocalEndPosition = b - midpoint;
         if ( bidirectional is { } bd ) link.IsBiDirectional = bd;
         if ( linkType is not null ) link.Type = linkType;
 
-        return new { Id = go.Id, Name = go.Name, Parent = ParentId( go ), Position = go.WorldPosition, Start = start, End = end, Bidirectional = link.IsBiDirectional,
+        return new { Id = go.Id, Name = go.Name, Parent = ParentId( go ), Position = go.WorldPosition, Start = a, End = b, Bidirectional = link.IsBiDirectional,
             Type = link.Type?.ResourceName };
     }
 
@@ -188,9 +191,9 @@ public static class NavmeshTools
     /// <param name="rows">Points along y, 2 to 64. columns times rows is at most 1024.</param>
     /// <param name="height">How far above and below center.z to look for the navmesh, above 0.</param>
     [McpTool.ReadOnly( "navmesh_sample_grid" )]
-    public static object SampleGrid( Vector3 center, Vector2 size, int columns = 16, int rows = 16, float height = 100f )
+    public static object SampleGrid( string center, string size, int columns = 16, int rows = 16, float height = 100f )
     {
-        var points = GridPoints( center, size, columns, rows, height );
+        var points = GridPoints( Point( "center", center ), Vector<Vector2>( "size", size ), columns, rows, height );
         var navMesh = ReadScene().NavMesh;
 
         if ( !navMesh.IsEnabled )
@@ -279,18 +282,20 @@ public static class NavmeshTools
     /// <param name="boundsMin">Box minimum corner as 'x,y,z'. Give with boundsMax instead of position.</param>
     /// <param name="boundsMax">Box maximum corner as 'x,y,z'. Give with boundsMin instead of position.</param>
     [McpTool( "navmesh_generate_tile" )]
-    public static string GenerateTile( Vector3? position = null, Vector3? boundsMin = null, Vector3? boundsMax = null )
+    public static string GenerateTile( string position = "", string boundsMin = "", string boundsMax = "" )
     {
         var navMesh = EnabledNavMesh();
 
-        if ( TileBounds( position, boundsMin, boundsMax ) is { } box )
+        var (bounds, at) = TileTarget( position, boundsMin, boundsMax );
+
+        if ( bounds is { } box )
         {
             navMesh.RequestTilesGeneration( box );
             return $"Queued navmesh tiles overlapping {box.Mins} to {box.Maxs} for generation";
         }
 
-        navMesh.RequestTileGeneration( position.Value );
-        return $"Queued the navmesh tile at {position.Value} for generation";
+        navMesh.RequestTileGeneration( at );
+        return $"Queued the navmesh tile at {at} for generation";
     }
 
     /// <summary>
@@ -302,18 +307,20 @@ public static class NavmeshTools
     /// <param name="boundsMin">Box minimum corner as 'x,y,z'. Give with boundsMax instead of position.</param>
     /// <param name="boundsMax">Box maximum corner as 'x,y,z'. Give with boundsMin instead of position.</param>
     [McpTool( "navmesh_unload_tile" )]
-    public static string UnloadTile( Vector3? position = null, Vector3? boundsMin = null, Vector3? boundsMax = null )
+    public static string UnloadTile( string position = "", string boundsMin = "", string boundsMax = "" )
     {
         var navMesh = EnabledNavMesh();
 
-        if ( TileBounds( position, boundsMin, boundsMax ) is { } box )
+        var (bounds, at) = TileTarget( position, boundsMin, boundsMax );
+
+        if ( bounds is { } box )
         {
             navMesh.UnloadTiles( box );
             return $"Unloaded navmesh tiles overlapping {box.Mins} to {box.Maxs}";
         }
 
-        navMesh.UnloadTile( position.Value );
-        return $"Unloaded the navmesh tile at {position.Value}";
+        navMesh.UnloadTile( at );
+        return $"Unloaded the navmesh tile at {at}";
     }
 
     /// <summary>
@@ -379,22 +386,23 @@ public static class NavmeshTools
     /// <param name="from">Path start as 'x,y,z'.</param>
     /// <param name="to">Path end as 'x,y,z'.</param>
     [McpTool.ReadOnly( "navmesh_query_path" )]
-    public static object QueryPath( Vector3 from, Vector3 to )
+    public static object QueryPath( string from, string to )
     {
+        var (start, target) = (Point( "from", from ), Point( "to", to ));
         var navMesh = ReadScene().NavMesh;
 
         if ( !navMesh.IsEnabled )
             throw new Exception( "The scene's navmesh is off - turn it on with navmesh_generate or in the scene's NavMesh settings" );
 
-        var path = navMesh.CalculatePath( new CalculatePathRequest { Start = from, Target = to } );
+        var path = navMesh.CalculatePath( new CalculatePathRequest { Start = start, Target = target } );
 
         if ( !path.IsValid )
         {
             throw new Exception( path.Status switch
             {
-                NavMeshPathStatus.StartNotFound => $"No navmesh near the start {from} - pick a point on walkable ground, or rebuild with navmesh_generate",
-                NavMeshPathStatus.TargetNotFound => $"No navmesh near the target {to} - pick a point on walkable ground, or rebuild with navmesh_generate",
-                _ => $"No path between {from} and {to} ({path.Status}) - they may be on disconnected parts of the navmesh"
+                NavMeshPathStatus.StartNotFound => $"No navmesh near the start {start} - pick a point on walkable ground, or rebuild with navmesh_generate",
+                NavMeshPathStatus.TargetNotFound => $"No navmesh near the target {target} - pick a point on walkable ground, or rebuild with navmesh_generate",
+                _ => $"No path between {start} and {target} ({path.Status}) - they may be on disconnected parts of the navmesh"
             } );
         }
 
@@ -416,21 +424,22 @@ public static class NavmeshTools
         return navMesh;
     }
 
-    // Null means "use position"; throws when neither a full box nor a position was given
-    private static BBox? TileBounds( Vector3? position, Vector3? boundsMin, Vector3? boundsMax )
+    // A null box means "use position"; throws when neither a full box nor a position was given
+    private static (BBox? Box, Vector3 Position) TileTarget( string position, string boundsMin, string boundsMax )
     {
-        foreach ( var v in new[] { position, boundsMin, boundsMax } )
+        var at = OptionalPoint( "position", position, "a box from boundsMin to boundsMax" );
+        var lo = OptionalPoint( "boundsMin", boundsMin, "the tile at position" );
+        var hi = OptionalPoint( "boundsMax", boundsMax, "the tile at position" );
+
+        foreach ( var v in new[] { at, lo, hi } )
             if ( v is { } given ) RequireFinite( "position and bounds", given.x, given.y, given.z );
 
-        if ( boundsMin is { } min && boundsMax is { } max )
-            return new BBox( min, max );
+        if ( lo is { } min && hi is { } max )
+            return (new BBox( min, max ), default);
 
-        if ( boundsMin is not null || boundsMax is not null )
+        if ( lo is not null || hi is not null )
             throw new Exception( "Give both boundsMin and boundsMax, or just position" );
 
-        if ( position is null )
-            throw new Exception( "Give position ('x,y,z'), or boundsMin and boundsMax, for the tiles" );
-
-        return null;
+        return (null, at ?? throw new Exception( "Give position ('x,y,z'), or boundsMin and boundsMax, for the tiles" ));
     }
 }

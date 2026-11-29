@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Linq;
 using Editor;
 using Sandbox;
@@ -164,19 +163,6 @@ internal static class TerrainEdit
 
     /// <summary>A stroke's length across the terrain's plane, any part off the terrain included; 0 for a circle.</summary>
     internal static float StrokeLength( Vector3 from, Vector3? to ) => to is { } end ? MathF.Round( new Vector2( end.x - from.x, end.y - from.y ).Length, 2 ) : 0f;
-
-    /// <summary>
-    /// An optional position given as text, in any form a Vector3 argument takes ('x,y,z', 'x y z', '[x,y,z]');
-    /// blank means none, which the caller's argument reads as emptyMeans.
-    /// </summary>
-    internal static Vector3? OptionalPoint( string name, string text, string emptyMeans )
-    {
-        if ( string.IsNullOrWhiteSpace( text ) )
-            return null;
-
-        return Vector3.TryParse( text, CultureInfo.InvariantCulture, out var v ) ? v
-            : throw new Exception( $"{name} '{text}' isn't a position - give it as 'x,y,z', or leave it empty for {emptyMeans}" );
-    }
 
     /// <summary>The circle a whole-heightmap tool is limited to, or null for the whole heightmap when there is no position.</summary>
     internal static TerrainBrush? RegionAt( Terrain terrain, Vector3? position, float? radius )

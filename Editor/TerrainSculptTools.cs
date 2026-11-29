@@ -250,13 +250,14 @@ public static class TerrainSculptTools
     /// <param name="angle">Direction of a Ridge or Valley in degrees: 0 runs it along X, 90 along Y.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_stamp" )]
-    public static object Stamp( Vector3 position, StampShape shape = StampShape.Hill, StampMode mode = StampMode.Add, float height = 20f,
+    public static object Stamp( string position, StampShape shape = StampShape.Hill, StampMode mode = StampMode.Add, float height = 20f,
         float radius = 50f, float angle = 0f, string id = "" )
     {
+        var at = Point( "position", position );
         RequireFinite( "height and angle", height, angle );
         var (terrain, session) = ForEdit( id );
         var map = terrain.Storage.HeightMap;
-        var brush = BrushAt( terrain, position, radius );
+        var brush = BrushAt( terrain, at, radius );
         var r = (float)brush.Radius;
         var sigma = r / 3f;
         float cos = MathF.Cos( angle.DegreeToRadian() ), sin = MathF.Sin( angle.DegreeToRadian() );
@@ -303,20 +304,22 @@ public static class TerrainSculptTools
     /// <param name="boundsMin">Infinite mode only: box minimum corner as 'x,y,z'. Give with boundsMax.</param>
     /// <param name="boundsMax">Infinite mode only: box maximum corner as 'x,y,z'. Give with boundsMin.</param>
     [McpTool( "terrain_regenerate_clutter" )]
-    public static string RegenerateClutter( string id, Vector3? boundsMin = null, Vector3? boundsMax = null )
+    public static string RegenerateClutter( string id, string boundsMin = "", string boundsMax = "" )
     {
+        var lo = OptionalPoint( "boundsMin", boundsMin, "every tile" );
+        var hi = OptionalPoint( "boundsMax", boundsMax, "every tile" );
         var clutter = FindClutter( id );
         var name = clutter.GameObject.Name;
 
         if ( clutter.Clutter is null )
             throw new Exception( $"'{name}' has no clutter definition - set its Clutter property to a .clutter asset with set_component" );
 
-        if ( (boundsMin is null) != (boundsMax is null) )
+        if ( (lo is null) != (hi is null) )
             throw new Exception( "Give both boundsMin and boundsMax, or neither" );
 
         if ( !clutter.Infinite )
         {
-            if ( boundsMin is not null )
+            if ( lo is not null )
                 throw new Exception( $"'{name}' is in Volume mode, which always regenerates its whole Bounds - change Bounds with set_component, or call without a box" );
 
             clutter.Generate();
@@ -324,7 +327,7 @@ public static class TerrainSculptTools
             return $"Regenerating the clutter inside '{name}''s bounds - it fills in over the next frames";
         }
 
-        if ( boundsMin is { } min && boundsMax is { } max )
+        if ( lo is { } min && hi is { } max )
         {
             clutter.InvalidateTilesInBounds( new BBox( min, max ) );
             return $"Regenerating '{name}''s clutter tiles overlapping {min} to {max}";

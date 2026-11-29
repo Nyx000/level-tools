@@ -21,16 +21,17 @@ public static class MeshFaceTools
     /// <param name="distance">How far to move the faces along their average normal. Negative pushes them in.</param>
     /// <param name="offset">Exact offset as 'x,y,z' in the object's local space. Overrides distance.</param>
     [McpTool( "mesh_extrude_faces" )]
-    public static object ExtrudeFaces( string id, int[] faces, float distance = 50f, Vector3? offset = null )
+    public static object ExtrudeFaces( string id, int[] faces, float distance = 50f, string offset = "" )
     {
+        var exact = McpHelpers.OptionalPoint( "offset", offset, "distance along the average normal" );
         var (component, session) = ForEdit( id );
         var handles = Faces( component.Mesh, faces );
 
         RequireFinite( "distance", distance );
-        if ( offset is { } o )
+        if ( exact is { } o )
             RequireFinite( "offset", o.x, o.y, o.z );
 
-        var move = offset ?? AverageNormal( component.Mesh, handles ) * distance;
+        var move = exact ?? AverageNormal( component.Mesh, handles ) * distance;
         if ( move.IsNearlyZero() )
             throw new Exception( "That extrusion moves the faces nowhere - give a non-zero distance, or an offset when the faces' normals cancel out" );
 
@@ -118,20 +119,21 @@ public static class MeshFaceTools
     /// <param name="keepBoth">Split faces along the plane but remove nothing.</param>
     /// <param name="cap">Close the cut with new faces where possible.</param>
     [McpTool( "mesh_clip_faces" )]
-    public static object ClipFaces( string id, Vector3 point, Vector3 normal, int[] faces = null, bool keepBoth = false, bool cap = true )
+    public static object ClipFaces( string id, string point, string normal, int[] faces = null, bool keepBoth = false, bool cap = true )
     {
+        var (p, n) = (McpHelpers.Point( "point", point ), McpHelpers.Point( "normal", normal ));
         var (component, session) = ForEdit( id );
         var handles = FacesOrAll( component.Mesh, faces );
 
-        RequireFinite( "point and normal", point.x, point.y, point.z, normal.x, normal.y, normal.z );
-        if ( normal.IsNearlyZero() )
+        RequireFinite( "point and normal", p.x, p.y, p.z, n.x, n.y, n.z );
+        if ( n.IsNearlyZero() )
             throw new Exception( "The plane normal can't be zero" );
 
         var capFaces = new List<FaceHandle>();
         var newEdges = new List<HalfEdgeHandle>();
         Edit( session, component, "Clip Faces", mesh =>
         {
-            mesh.ClipFacesByPlaneAndCap( handles, new Plane( point, normal.Normal ), !keepBoth, cap, newEdges, capFaces );
+            mesh.ClipFacesByPlaneAndCap( handles, new Plane( p, n.Normal ), !keepBoth, cap, newEdges, capFaces );
             return 0;
         } );
 
@@ -232,23 +234,24 @@ public static class MeshFaceTools
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="scale">Scale factor per axis as 'x,y,z', e.g. '2,2,1'. A negative factor mirrors the mesh; its faces are flipped to keep facing outward.</param>
     [McpTool( "mesh_scale_mesh" )]
-    public static object ScaleMesh( string id, Vector3 scale )
+    public static object ScaleMesh( string id, string scale )
     {
+        var s = McpHelpers.Point( "scale", scale );
         var (component, session) = ForEdit( id );
 
-        RequireFinite( "scale", scale.x, scale.y, scale.z );
-        if ( scale.x == 0 || scale.y == 0 || scale.z == 0 )
+        RequireFinite( "scale", s.x, s.y, s.z );
+        if ( s.x == 0 || s.y == 0 || s.z == 0 )
             throw new Exception( "A zero scale would flatten the mesh - give every axis a non-zero factor" );
 
         Edit( session, component, "Scale Mesh", mesh =>
         {
-            mesh.Scale( scale );
+            mesh.Scale( s );
 
             // The texture stretches with the mesh, as the editor's scale bake does
             mesh.ComputeFaceTextureParametersFromCoordinates();
 
             // An odd number of negative axes mirrors the mesh and reverses its winding, as the editor's mirror tool corrects for
-            if ( (scale.x < 0) ^ (scale.y < 0) ^ (scale.z < 0) )
+            if ( (s.x < 0) ^ (s.y < 0) ^ (s.z < 0) )
                 mesh.FlipAllFaces();
 
             return 0;

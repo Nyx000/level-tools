@@ -29,12 +29,12 @@ public static class TerrainTools
     /// <param name="resolution">Heightmap texels per side: 256, 512, 1024, 2048, 4096 or 8192.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "terrain_create" )]
-    public static object Create( string name = "Terrain", Vector3? position = null, float size = 1024f, float height = 512f, int resolution = 512, string parent = "" )
+    public static object Create( string name = "Terrain", string position = "", float size = 1024f, float height = 512f, int resolution = 512, string parent = "" )
     {
         if ( resolution < 256 || resolution > 8192 || !System.Numerics.BitOperations.IsPow2( resolution ) )
             throw new Exception( $"Resolution {resolution} isn't one the terrain editor offers - use 256, 512, 1024, 2048, 4096 or 8192" );
 
-        var p = position ?? Vector3.Zero;
+        var p = OptionalPoint( "position", position, "the origin" ) ?? Vector3.Zero;
         RequireFinite( "position, size and height", p.x, p.y, p.z, size, height );
         if ( size <= 0 || height <= 0 )
             throw new Exception( "Size and height must both be above zero" );
@@ -97,13 +97,14 @@ public static class TerrainTools
     /// <param name="position">World position as 'x,y,z'. Only x and y matter.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool.ReadOnly( "terrain_get_height" )]
-    public static object GetHeight( Vector3 position, string id = "" )
+    public static object GetHeight( string position, string id = "" )
     {
+        var at = Point( "position", position );
         var terrain = ForRead( id );
-        var texel = RequireTexel( terrain, position );
+        var texel = RequireTexel( terrain, at );
         var height = HeightOf( terrain, terrain.Storage.HeightMap[texel.y * terrain.Storage.Resolution + texel.x] );
 
-        var local = terrain.WorldTransform.PointToLocal( position );
+        var local = terrain.WorldTransform.PointToLocal( at );
         var surface = terrain.WorldTransform.PointToWorld( new Vector3( local.x, local.y, height ) );
 
         return new { Id = terrain.GameObject.Id, Height = MathF.Round( height, 3 ), SurfaceZ = MathF.Round( surface.z, 3 ), Texel = texel, MaxHeight = terrain.Storage.TerrainHeight };
@@ -118,11 +119,12 @@ public static class TerrainTools
     /// <param name="samples">Samples per side, 2 to 64.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool.ReadOnly( "terrain_get_height_region" )]
-    public static object GetHeightRegion( Vector3 position, float regionSize = 100f, [Sandbox.Range( 2, 64 )] int samples = 10, string id = "" )
+    public static object GetHeightRegion( string position, float regionSize = 100f, [Sandbox.Range( 2, 64 )] int samples = 10, string id = "" )
     {
+        var centre = Point( "position", position );
         var terrain = ForRead( id );
         var step = regionSize / (samples - 1);
-        var start = position - new Vector3( regionSize / 2, regionSize / 2, 0 );
+        var start = centre - new Vector3( regionSize / 2, regionSize / 2, 0 );
 
         var heights = new float?[samples][];
         for ( var row = 0; row < samples; row++ )
@@ -164,12 +166,12 @@ public static class TerrainTools
     /// <param name="toHeight">Set along a stroke only: the target height at to, running evenly from height at position. Omit for one height.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_set_height" )]
-    public static object SetHeight( Vector3 position, HeightMode mode = HeightMode.Set, float height = 0f, float radius = 50f,
+    public static object SetHeight( string position, HeightMode mode = HeightMode.Set, float height = 0f, float radius = 50f,
         [Sandbox.Range( 0, 1 )] float strength = 1f, Falloff falloff = Falloff.Linear, string to = "",
         [Sandbox.Range( 0, 1 )] float hardness = 0f, float? toHeight = null, string id = "" )
     {
         RequireFinite( "height, strength, hardness and toHeight", height, strength, hardness, toHeight ?? 0f );
-        var end = StrokeEnd( to );
+        var (at, end) = (Point( "position", position ), StrokeEnd( to ));
         if ( toHeight is not null && end is null )
             throw new Exception( "toHeight needs a stroke - give to as 'x,y,z', or leave toHeight out for one height" );
         if ( toHeight is not null && mode != HeightMode.Set )
@@ -177,12 +179,12 @@ public static class TerrainTools
         var (terrain, session) = ForEdit( id );
         var map = terrain.Storage.HeightMap;
         var res = terrain.Storage.Resolution;
-        var brush = BrushAt( terrain, position, radius, end );
+        var brush = BrushAt( terrain, at, radius, end );
 
         var centreHeight = 0f;
         if ( mode == HeightMode.Flatten )
         {
-            var centre = RequireTexel( terrain, position );
+            var centre = RequireTexel( terrain, at );
             centreHeight = HeightOf( terrain, map[centre.y * res + centre.x] );
         }
 
@@ -208,7 +210,7 @@ public static class TerrainTools
             map[i] = RawOf( terrain, target );
         } ) );
 
-        return new { Id = terrain.GameObject.Id, Mode = mode.ToString(), StrokeLength = StrokeLength( position, end ), TexelsChanged = changed };
+        return new { Id = terrain.GameObject.Id, Mode = mode.ToString(), StrokeLength = StrokeLength( at, end ), TexelsChanged = changed };
     }
 
     /// <summary>

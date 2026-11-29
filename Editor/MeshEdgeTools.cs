@@ -293,23 +293,24 @@ public static class MeshEdgeTools
     /// <param name="vertex">The vertex's index from mesh_get_info.</param>
     /// <param name="position">New local position as 'x,y,z'.</param>
     [McpTool( "mesh_set_vertex_position" )]
-    public static object SetVertexPosition( string id, int vertex, Vector3 position )
+    public static object SetVertexPosition( string id, int vertex, string position )
     {
+        var to = McpHelpers.Point( "position", position );
         var (component, session) = ForEdit( id );
         var handle = Vertices( component.Mesh, [vertex] )[0];
-        RequireFinite( "position", position.x, position.y, position.z );
+        RequireFinite( "position", to.x, to.y, to.z );
         var previous = component.Mesh.GetVertexPosition( handle );
 
         Edit( session, component, "Move Vertex", mesh =>
         {
-            mesh.SetVertexPosition( handle, position );
+            mesh.SetVertexPosition( handle, to );
 
             // The texture stays put while the faces move, as with the editor's texture lock off (its default)
             mesh.ComputeFaceTextureCoordinatesFromParameters();
             return 0;
         } );
 
-        return new { Id = component.GameObject.Id, Vertex = vertex, Previous = previous, Position = position };
+        return new { Id = component.GameObject.Id, Vertex = vertex, Previous = previous, Position = to };
     }
 
     /// <summary>

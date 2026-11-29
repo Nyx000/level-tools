@@ -21,9 +21,9 @@ public static class MeshTools
     /// <param name="material">Material asset path for every face, from asset_search type:vmat.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "mesh_create_block" )]
-    public static object CreateBlock( string name = "Block", Vector3? position = null, Vector3? size = null, string material = DefaultMaterial, string parent = "" )
+    public static object CreateBlock( string name = "Block", string position = "", string size = "", string material = DefaultMaterial, string parent = "" )
     {
-        var h = Half( size ?? new Vector3( 100 ) );
+        var h = Half( size );
 
         Vector3[] vertices =
         [
@@ -47,9 +47,9 @@ public static class MeshTools
     /// <param name="material">Material asset path, from asset_search type:vmat.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "mesh_create_plane" )]
-    public static object CreatePlane( string name = "Plane", Vector3? position = null, Vector2? size = null, string material = DefaultMaterial, string parent = "" )
+    public static object CreatePlane( string name = "Plane", string position = "", string size = "", string material = DefaultMaterial, string parent = "" )
     {
-        var s = size ?? new Vector2( 100 );
+        var s = McpHelpers.OptionalVector<Vector2>( "size", size, "100,100" ) ?? new Vector2( 100 );
         McpHelpers.RequirePositive( "size", new Vector3( s.x, s.y, 1 ) );
         float x = s.x / 2, y = s.y / 2;
 
@@ -67,10 +67,10 @@ public static class MeshTools
     /// <param name="material">Material asset path, from asset_search type:vmat.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "mesh_create_cylinder" )]
-    public static object CreateCylinder( string name = "Cylinder", Vector3? position = null, Vector3? size = null,
+    public static object CreateCylinder( string name = "Cylinder", string position = "", string size = "",
         [Sandbox.Range( 3, 64 )] int segments = 16, string material = DefaultMaterial, string parent = "" )
     {
-        var h = Half( size ?? new Vector3( 100 ) );
+        var h = Half( size );
 
         // Vertex 2i is on the bottom ring, 2i + 1 above it on the top ring
         var vertices = new List<Vector3>();
@@ -107,9 +107,9 @@ public static class MeshTools
     /// <param name="material">Material asset path, from asset_search type:vmat.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "mesh_create_wedge" )]
-    public static object CreateWedge( string name = "Wedge", Vector3? position = null, Vector3? size = null, string material = DefaultMaterial, string parent = "" )
+    public static object CreateWedge( string name = "Wedge", string position = "", string size = "", string material = DefaultMaterial, string parent = "" )
     {
-        var h = Half( size ?? new Vector3( 100 ) );
+        var h = Half( size );
 
         Vector3[] vertices =
         [
@@ -133,10 +133,10 @@ public static class MeshTools
     /// <param name="material">Material asset path, from asset_search type:vmat.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "mesh_create_arch" )]
-    public static object CreateArch( string name = "Arch", Vector3? position = null, Vector3? size = null, float thickness = 20f,
+    public static object CreateArch( string name = "Arch", string position = "", string size = "", float thickness = 20f,
         [Sandbox.Range( 3, 32 )] int segments = 8, string material = DefaultMaterial, string parent = "" )
     {
-        var s = size ?? new Vector3( 100, 50, 100 );
+        var s = McpHelpers.OptionalPoint( "size", size, "100,50,100" ) ?? new Vector3( 100, 50, 100 );
         McpHelpers.RequirePositive( "size", s );
         RequireFinite( "thickness", thickness );
 
@@ -241,9 +241,10 @@ public static class MeshTools
         return values.Length == 1 ? (Vector4)values[0].ToColor() : null;
     }
 
-    static Vector3 Half( Vector3 size )
+    static Vector3 Half( string size )
     {
-        McpHelpers.RequirePositive( "size", size );
-        return size / 2;
+        var s = McpHelpers.OptionalPoint( "size", size, "100,100,100" ) ?? new Vector3( 100 );
+        McpHelpers.RequirePositive( "size", s );
+        return s / 2;
     }
 }
