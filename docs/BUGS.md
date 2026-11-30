@@ -54,7 +54,7 @@ var full = processed( i, current );
 
 **Why.** Those six are compiled stubs with no textures (BCRTexture is null). The tool neither refuses nor warns about a material without textures, and its own doc example was materials/terrain/snow_02.tmat, one of the stubs.
 
-**Fix.** Open; the doc example now names a material with textures. The station uses the cloud package facepunch.terrain_snow_a2 instead.
+**Fix.** terrain_add_material now refuses a material without textures. The station uses the cloud package facepunch.terrain_snow_a2 instead. (Level Tools commit `cc6a004`)
 
 ## Mesh
 
@@ -66,7 +66,7 @@ var full = processed( i, current );
 
 **Why.** Only the arguments you give change, so the old offset stays. It was worked out for the old scale, and at the new scale the same offset lands somewhere else.
 
-**Fix.** Works as documented: the tool's description says only the arguments you give change and each face keeps the rest (MeshSurfaceTools.cs:39-40). Give offset together with scale.
+**Fix.** mesh_set_texture_params with only scale now scales the offset with it, so neighbours stay aligned. (Level Tools commit `e43bea5`)
 
 cause: `Editor/MeshSurfaceTools.cs:69-72` (level-tools acc3452)
 
@@ -85,7 +85,7 @@ mesh.SetFaceTextureParameters( face, newU, newV, scale ?? faceScale );
 
 **Why.** Each block's texture is anchored at its own centre (the default offset is minus the centre over the scale). mesh_set_texture_params offsets are in world space, which no tool description said.
 
-**Fix.** Open. Workaround: one offset, scale and vAxis on every wall face. The tool docs now say texture axes are world space.
+**Fix.** New meshes know their place before their textures are laid out, so textures start at the world origin and neighbours line up. (Level Tools commit `e43bea5`)
 
 ### Bevelled corners got smeared bright strips
 
@@ -95,7 +95,7 @@ mesh.SetFaceTextureParameters( face, newU, newV, scale ?? faceScale );
 
 **Why.** The new bevel faces don't inherit the aligned texture parameters of the faces beside them.
 
-**Fix.** Open. Workaround: set the texture parameters on each corner's faces, picked by their normals from mesh_get_info.
+**Fix.** mesh_bevel_edges now wraps the texture round the bevel from the larger of the two faces. One seam is left, against the other. (Level Tools commit `e43bea5`)
 
 ## Navmesh
 
