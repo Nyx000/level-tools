@@ -17,6 +17,7 @@ public static class NavmeshTools
 {
     // Each search runs on the editor thread, and height alone would set how many there are
     const int MaxGridSearches = 65536;
+    const int MaxStaleTiles = 65536;
 
     /// <summary>
     /// Add a NavMeshAgent - to an existing game object when id is given, otherwise to a new one. Unset
@@ -284,7 +285,7 @@ public static class NavmeshTools
         if ( wasEnabled )
         {
             navMesh.UnloadTiles( navMesh.Bounds );
-            while ( navMesh.GetRandomPoint() is { } stale )
+            for ( var i = 0; i < MaxStaleTiles && navMesh.GetRandomPoint() is { } stale; i++ )
                 navMesh.UnloadTile( stale );
         }
 
