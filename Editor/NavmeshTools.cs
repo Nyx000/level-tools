@@ -127,7 +127,8 @@ public static class NavmeshTools
     /// <summary>
     /// Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder
     /// between two points near the navmesh. The object sits at the midpoint. The user can undo this.
-    /// Returns the new object's id and its link type.
+    /// Returns the new object's id and its link type. Warnings has a line for each end too far from the navmesh to
+    /// connect to it, against the navmesh as built now; it is null, not checked, when none is built or one is building.
     /// </summary>
     /// <param name="start">Link start in world space as 'x,y,z'.</param>
     /// <param name="end">Link end in world space as 'x,y,z'.</param>
@@ -157,7 +158,24 @@ public static class NavmeshTools
         if ( linkType is not null ) link.Type = linkType;
 
         return new { Id = go.Id, Name = go.Name, Parent = ParentOf( go ), Position = go.WorldPosition, Start = a, End = b, Bidirectional = link.IsBiDirectional,
-            Type = link.Type?.ResourceName };
+            Type = link.Type?.ResourceName, Warnings = LinkWarnings( session.Scene.NavMesh, link, a, b ) };
+    }
+
+    private static string[] LinkWarnings( NavMesh navMesh, NavMeshLink link, Vector3 start, Vector3 end )
+    {
+        // Wider than any world, so null means no navmesh at all
+        const float anywhere = 1_000_000f;
+        if ( !navMesh.IsEnabled || navMesh.IsGenerating || navMesh.IsDirty || navMesh.GetClosestPoint( start, anywhere ) is null )
+            return null;
+
+        // The engine's own test for an end: a box a step tall or more, then the radius sideways only
+        var radius = link.ConnectionRadius;
+        var reach = new Vector3( radius, radius, MathF.Max( radius, navMesh.AgentStepSize ) );
+        bool Connects( Vector3 p ) => navMesh.GetClosestPoint( new BBox( p - reach, p + reach ) ) is { } hit && (hit - p).WithZ( 0 ).Length <= radius;
+
+        return new[] { ("start", start), ("end", end) }.Where( e => !Connects( e.Item2 ) )
+            .Select( e => $"The {e.Item1} {e.Item2} has no navmesh within the link's ConnectionRadius of {radius}, so agents can't use it there; the closest is at {navMesh.GetClosestPoint( e.Item2, anywhere )} - move the end onto it (navmesh_sample_grid shows where it is), or run navmesh_generate if the ground there is new" )
+            .ToArray();
     }
 
     // The types the engine ships; a game's own .navlink types aren't offered. Read at call time because each
@@ -244,8 +262,9 @@ public static class NavmeshTools
     /// Build the active scene's whole navmesh from its static and keyframed colliders and wait for it to
     /// finish. Turns the scene's navmesh on if it was off and marks the scene unsaved, since that setting saves with it. Not
     /// undoable; a rebuild replaces the previous mesh. Saving the scene in the editor bakes it to
-    /// navmesh/baked.navdata in the scene's folder, so it loads without rebuilding. Check the outcome
-    /// with navmesh_get_status or navmesh_query_path.
+    /// navmesh/baked.navdata in the scene's folder, so it loads without rebuilding. A hollow closed block taller
+    /// than the agent gets a floor inside, by the engine's design. Check the outcome with navmesh_get_status or
+    /// navmesh_query_path.
     /// </summary>
     [McpTool( "navmesh_generate" )]
     public static async Task<object> Generate()

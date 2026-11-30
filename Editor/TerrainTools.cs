@@ -112,7 +112,8 @@ public static class TerrainTools
 
     /// <summary>
     /// Sample a square grid of terrain heights centred on a position, with the lowest, highest and average.
-    /// Heights[row][column]: rows run from -Y to +Y, columns from -X to +X. Samples off the terrain are null.
+    /// Heights[row][column]: rows run from -Y to +Y, columns from -X to +X. Samples off the terrain or in a hole
+    /// are null; Holes counts the ones in holes. For slopes use trace_sample_grid, which reads the surface normal.
     /// </summary>
     /// <param name="position">Centre of the square as 'x,y,z'.</param>
     /// <param name="regionSize">Side length of the square in units.</param>
@@ -122,26 +123,42 @@ public static class TerrainTools
     public static object GetHeightRegion( string position, float regionSize = 100f, [Sandbox.Range( 2, 64 )] int samples = 10, string id = "" )
     {
         var centre = Point( "position", position );
+        RequireFinite( "position and regionSize", centre.x, centre.y, centre.z, regionSize );
         var terrain = ForRead( id );
+        var storage = terrain.Storage;
         var step = regionSize / (samples - 1);
         var start = centre - new Vector3( regionSize / 2, regionSize / 2, 0 );
 
         var heights = new float?[samples][];
+        var holes = 0;
         for ( var row = 0; row < samples; row++ )
         {
             heights[row] = new float?[samples];
             for ( var column = 0; column < samples; column++ )
             {
-                if ( TexelAt( terrain, start + new Vector3( column * step, row * step, 0 ) ) is { } t )
-                    heights[row][column] = MathF.Round( HeightOf( terrain, terrain.Storage.HeightMap[t.y * terrain.Storage.Resolution + t.x] ), 2 );
+                if ( TexelAtOrEdge( terrain, start + new Vector3( column * step, row * step, 0 ) ) is not { } t ) continue;
+
+                var i = t.y * storage.Resolution + t.x;
+                if ( new CompactTerrainMaterial( storage.ControlMap[i] ).IsHole ) holes++;
+                else heights[row][column] = MathF.Round( HeightOf( terrain, storage.HeightMap[i] ), 2 );
             }
         }
 
         var found = heights.SelectMany( x => x ).Where( x => x.HasValue ).Select( x => x.Value ).ToArray();
-        if ( found.Length == 0 )
+        if ( found.Length == 0 && holes == 0 )
             throw new Exception( $"No sample of that square falls on the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
 
-        return new { Id = terrain.GameObject.Id, Lowest = found.Min(), Highest = found.Max(), Average = MathF.Round( found.Average(), 2 ), Heights = heights };
+        // All holes is an answer, not a miss, with nothing to sum up
+        var ground = found.Length > 0;
+        return new
+        {
+            Id = terrain.GameObject.Id,
+            Lowest = ground ? found.Min() : (float?)null,
+            Highest = ground ? found.Max() : (float?)null,
+            Average = ground ? MathF.Round( found.Average(), 2 ) : (float?)null,
+            Holes = holes,
+            Heights = heights
+        };
     }
 
     /// <summary>

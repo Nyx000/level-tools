@@ -30,14 +30,14 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `terrain_add_material` | Add a terrain material (.tmat) to a terrain's material list. | yes |
+| `terrain_add_material` | Add a terrain material (.tmat) to a terrain's material list; one without textures is refused. | yes |
 | `terrain_blend_materials` | Set a two-material blend over a circle or along a stroke: a base material, an overlay material and how much of the overlay shows. | yes |
 | `terrain_clear_clutter` | Remove every object a ClutterComponent has scattered. | no |
 | `terrain_create` | Create a game object with a flat Terrain whose data is embedded in the scene, as adding a Terrain in the editor does. | yes |
 | `terrain_erode` | Hydraulic erosion over the whole heightmap or a soft-edged circle of it: simulated water droplets carve channels and deposit sediment downhill (Hans Theobald Beyer's particle method). | yes |
 | `terrain_export_heightmap` | Write the heightmap to a file in the project, replacing any file already there - this cannot be undone. | no (writes a file) |
 | `terrain_get_height` | The terrain height at a world position, from the heightmap texel under it. | read only |
-| `terrain_get_height_region` | Sample a square grid of terrain heights centred on a position, with the lowest, highest and average. | read only |
+| `terrain_get_height_region` | Sample a square grid of terrain heights centred on a position, with the lowest, highest and average; null off the terrain and in holes. | read only |
 | `terrain_get_info` | A terrain's size, maximum height, resolution, clipmap settings, the range of heights it holds, and its materials with the index each one paints with. | read only |
 | `terrain_get_material_at` | The materials at a world position: the base and overlay material with their indices, the blend between them (0 all base, 1 all overlay), which one dominates, and whether the spot is a hole. | read only |
 | `terrain_import_heightmap` | Replace the whole heightmap from a file in the project. | yes |
@@ -86,7 +86,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 |---|---|---|
 | `navmesh_create_agent` | Add a NavMeshAgent - to an existing game object when id is given, otherwise to a new one. | yes |
 | `navmesh_create_area` | Create a game object with a NavMeshArea - a box volume that blocks the navmesh (the default) or marks it with an area definition. | yes |
-| `navmesh_create_link` | Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder between two points near the navmesh. | yes |
+| `navmesh_create_link` | Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder between two points near the navmesh; warns about an end that won't connect to it. | yes |
 | `navmesh_generate` | Build the active scene's whole navmesh from its static and keyframed colliders and wait for it to finish. | no |
 | `navmesh_generate_tile` | Queue navmesh tiles for rebuilding over the next frames - the tile at a position, or every tile overlapping a box. | no |
 | `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included. | read only |
@@ -110,17 +110,17 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `trace_box_cast` | Sweep a box from one point to another and report the first thing it touches - checks whether a footprint fits before placing something. | read only |
+| `trace_box_cast` | Sweep a box from one point to another and report the first thing it touches - checks whether a footprint fits before placing something - with where it stopped and a point it touched. | read only |
 | `trace_multi_ray` | Trace up to 256 rays with the same filters in one call; Results keep the input order. | read only |
 | `trace_ray` | Trace a ray through the open scene's physics and report the first thing it hits, with tag, object and trigger filters. | read only |
 | `trace_sample_grid` | Sample ground height on an evenly spaced grid by tracing straight down - for finding flat spots to place things or reading the shape of the ground. | read only |
-| `trace_sphere_cast` | Sweep a sphere from one point to another and report the first thing it touches - checks whether something of that size fits along a path. | read only |
+| `trace_sphere_cast` | Sweep a sphere from one point to another and report the first thing it touches - checks whether something of that size fits along a path - with where it stopped and the point it touched. | read only |
 
 ### Project
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `project_get_collision` | Read the project's collision rules: each tag's default result and every tag pair's explicit result. | read only |
+| `project_get_collision` | Read the project's collision rules: each tag's default result, every tag pair's explicit result, and what two tags come to for traces and for bodies. | read only |
 | `project_set_collision_rule` | Set a collision rule and save it to ProjectSettings/Collision.config immediately. | no (returns the old value) |
 | `project_set_tags` | Add and remove a game object's own tags, which collision rules and trace filters act on; on a prefab instance the change is an override. | yes |
 

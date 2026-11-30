@@ -14,9 +14,10 @@ public static class ProjectTools
     /// <summary>
     /// Read the project's collision rules: each tag's default result and every tag pair's explicit result.
     /// A pair's rule wins over the defaults; with no pair, the less colliding of the two defaults applies,
-    /// and Unset means Collide. Give two tags to also get the Effective result between them. It compares only
-    /// those two: colliders also carry a hidden 'solid' tag, so a solid, solid pair (a new project has one) beats
-    /// tag defaults between bodies.
+    /// and Unset means Collide. Give two tags to also get the Effective result between them, as a trace reads it,
+    /// and Bodies, between two physics bodies with those tags. Bodies also carry a hidden 'solid' tag: the least
+    /// colliding of the pairs that apply wins, and defaults only count when none does, so a solid, solid pair (a new
+    /// project has one) beats tag defaults.
     /// </summary>
     /// <param name="tagA">First tag, for the Effective result. Optional.</param>
     /// <param name="tagB">Second tag, for the Effective result. Optional.</param>
@@ -36,7 +37,20 @@ public static class ProjectTools
             return new { Defaults = defaults, Pairs = pairs, Tags = tags };
 
         var effective = rules.GetCollisionRule( Tag( tagA ), Tag( tagB ) ).ToString();
-        return new { Defaults = defaults, Pairs = pairs, Tags = tags, Effective = effective };
+        return new { Defaults = defaults, Pairs = pairs, Tags = tags, Effective = effective, Bodies = BodyRule( rules, Tag( tagA ), Tag( tagB ) ).ToString() };
+    }
+
+    // As the engine's CollisionRules.GetCollisionRule between two tag sets, which is internal: the native filter adds
+    // 'solid' to every body's tags. Result is ordered least to most ignored, so Max is the least colliding.
+    static CollisionRules.Result BodyRule( CollisionRules rules, string tagA, string tagB )
+    {
+        string[] a = [tagA, "solid"], b = [tagB, "solid"];
+        var rule = a.SelectMany( x => b, ( x, y ) => rules.Pairs.GetValueOrDefault( (x, y) ) ).Max();
+
+        if ( rule == CollisionRules.Result.Unset )
+            rule = a.Concat( b ).Select( x => rules.Defaults.GetValueOrDefault( x ) ).Max();
+
+        return rule == CollisionRules.Result.Unset ? CollisionRules.Result.Collide : rule;
     }
 
     /// <summary>

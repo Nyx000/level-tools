@@ -18,7 +18,7 @@ public static class TerrainMaterialTools
     /// <summary>
     /// Add a terrain material (.tmat) to a terrain's material list. Its index is what terrain_paint_material
     /// and terrain_blend_materials paint with; a material already in the list keeps its index. The user
-    /// can undo this. Find materials with asset_search with type 'tmat'.
+    /// can undo this. Find materials with asset_search with type 'tmat'; one without textures is refused.
     /// </summary>
     /// <param name="materialPath">Terrain material asset path, e.g. 'materials/sbox/terrain/grass/terrain_grass_a.tmat'.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
@@ -30,6 +30,9 @@ public static class TerrainMaterialTools
 
         var material = ResourceLibrary.Get<TerrainMaterial>( materialPath )
             ?? throw new Exception( $"No terrain material at '{materialPath}' - asset_search with type 'tmat' lists them" );
+
+        if ( material.BCRTexture is null )
+            throw new Exception( $"'{materialPath}' has no textures (a compiled stub), so it paints as the error checker - pick another with asset_search and type 'tmat', or if it's your own, compile it first" );
 
         var index = materials.IndexOf( material );
         if ( index < 0 )
