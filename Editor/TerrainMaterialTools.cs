@@ -104,7 +104,10 @@ public static class TerrainMaterialTools
     /// Paint one material over a circle, or with to along a stroke from position to to, for paths, roads
     /// and rivers. Without falloff it replaces whatever base, overlay and blend were there; with falloff it
     /// fades into them toward the rim. With minSlope or maxSlope only ground that steep takes it, so one big
-    /// circle puts rock on every cliff or snow on every ledge. Holes are kept. The user can undo this, a stroke in one step.
+    /// circle puts rock on every cliff or snow on every ledge. With minHeight or maxHeight only ground that high takes
+    /// it, for a snow line or a shore; heights are above the terrain's base, as terrain_get_height_region and
+    /// terrain_get_height's Height read them, not world z (a trace's hit, or SurfaceZ). Slope and height limits
+    /// together paint only where both allow. Holes are kept. The user can undo this, a stroke in one step.
     /// TexelsChanged counts texels whose material changed; StrokeLength is the distance from position to
     /// to, any part off the terrain included. Check with terrain_get_material_at.
     /// </summary>
@@ -116,23 +119,32 @@ public static class TerrainMaterialTools
     /// <param name="minSlope">Least steep ground it paints, in degrees from level.</param>
     /// <param name="maxSlope">Steepest ground it paints, in degrees from level.</param>
     /// <param name="slopeFade">Degrees over which it fades in past those limits. 0 cuts off sharp at them.</param>
+    /// <param name="minHeight">Lowest ground it paints, in units above the terrain's base. Omit for no lower limit.</param>
+    /// <param name="maxHeight">Highest ground it paints, in units above the terrain's base. Omit for no upper limit.</param>
+    /// <param name="heightFade">Units over which it fades in past those limits. 0 cuts off sharp at them.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_paint_material" )]
     public static object PaintMaterial( string position, string material, float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.None,
         string to = "", [Sandbox.Range( 0, 90 )] float minSlope = 0f, [Sandbox.Range( 0, 90 )] float maxSlope = 90f,
-        [Sandbox.Range( 0, 90 )] float slopeFade = 5f, string id = "" )
+        [Sandbox.Range( 0, 90 )] float slopeFade = 5f, float? minHeight = null, float? maxHeight = null, float heightFade = 0f, string id = "" )
     {
         var (at, end) = (Point( "position", position ), StrokeEnd( to ));
         RequireFinite( "minSlope, maxSlope and slopeFade", minSlope, maxSlope, slopeFade );
         if ( minSlope > maxSlope ) throw new Exception( $"minSlope {minSlope} is over maxSlope {maxSlope}, so no ground would take it" );
+        RequireFinite( "minHeight, maxHeight and heightFade", minHeight ?? 0f, maxHeight ?? 0f, heightFade );
+        if ( heightFade < 0f ) throw new Exception( $"heightFade {heightFade} is under 0 - give the units it fades over, or 0 for a sharp cut" );
+        if ( minHeight > maxHeight ) throw new Exception( $"minHeight {minHeight} is over maxHeight {maxHeight}, so no ground would take it" );
 
         var (terrain, session) = ForEdit( id );
         var index = PaintIndex( terrain, material );
         var target = new CompactTerrainMaterial( index, index, 0 );
+        var (bySlope, byHeight) = (minSlope > 0f || maxSlope < 90f, minHeight is not null || maxHeight is not null);
+        var (low, high) = (minHeight ?? float.NegativeInfinity, maxHeight ?? float.PositiveInfinity);
 
         var changed = EditControl( session, terrain, end is null ? "Terrain Paint" : "Terrain Paint Stroke", at, end, radius, falloff,
             ( c, w ) => Mix( c, target, w ),
-            minSlope > 0f || maxSlope < 90f ? i => SlopeWeight( SlopeAt( terrain, i ), minSlope, maxSlope, slopeFade ) : null );
+            bySlope || byHeight ? i => (bySlope ? LimitWeight( SlopeAt( terrain, i ), minSlope, maxSlope, slopeFade ) : 1f)
+                * (byHeight ? LimitWeight( HeightOf( terrain, terrain.Storage.HeightMap[i] ), low, high, heightFade ) : 1f) : null );
 
         return new { Id = terrain.GameObject.Id, Index = index, Name = terrain.Storage.Materials[index]?.ResourceName, Falloff = falloff.ToString(),
             StrokeLength = StrokeLength( at, end ), TexelsChanged = changed };
@@ -232,9 +244,9 @@ public static class TerrainMaterialTools
         return MathF.Atan( rise.Length ).RadianToDegree();
     }
 
-    static float SlopeWeight( float slope, float min, float max, float fade )
+    static float LimitWeight( float value, float min, float max, float fade )
     {
-        var outside = MathF.Max( min - slope, slope - max );
+        var outside = MathF.Max( min - value, value - max );
         return outside <= 0f ? 1f : fade > 0f ? Math.Max( 0f, 1f - outside / fade ) : 0f;
     }
 

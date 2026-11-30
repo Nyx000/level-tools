@@ -131,8 +131,14 @@ internal static class MeshEdit
 
         var mesh = new PolygonMesh();
         var handles = mesh.AddVertices( vertices );
-        foreach ( var face in faces )
-            mesh.SetFaceMaterial( mesh.AddFace( face.Select( i => handles[i] ).ToArray() ), mat );
+        // Built before the object and its undo step exist, so a face the engine refuses leaves nothing behind
+        for ( var f = 0; f < faces.Length; f++ )
+        {
+            var face = mesh.AddFace( faces[f].Select( i => handles[i] ).ToArray() );
+            if ( !face.IsValid )
+                throw new Exception( $"The engine couldn't add face {f} ({string.Join( ",", faces[f] )}), so nothing was made - at one of its corners the faces before it meet only at that point, or already close round it. If the face order is yours, list each face after one it shares an edge with" );
+            mesh.SetFaceMaterial( face, mat );
+        }
 
         using var sceneScope = session.Scene.Push();
         using var undoScope = session.UndoScope( $"Create {name}" ).WithGameObjectCreations().Push();
