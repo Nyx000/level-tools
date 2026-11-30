@@ -13,16 +13,18 @@ public static class MeshEdgeTools
 {
     /// <summary>
     /// Round off edges: replace each with a band of faces cut distance back into its neighbours. More
-    /// segments make a smoother curve; shape sets how round it is. The user can undo this. Returns
-    /// the new faces' indices.
+    /// segments make a smoother curve; shape sets how round it is. The texture wraps round the bevel from the
+    /// larger of the two faces, which leaves one seam, against the other. The user can undo this. Returns the new
+    /// faces' indices.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="edges">Edge indices from mesh_get_info.</param>
     /// <param name="distance">How far back from each edge to cut, in units. The engine shortens a cut wider than the neighbouring faces. Refused where the cuts would cross inside a face; the error names the largest distance that fits. A triangle with two of its edges cut can still turn over just under that distance (43.3 of 44.8 on a 100 unit equilateral one), so check its Normal in mesh_get_info.</param>
     /// <param name="segments">Faces across the bevel, 1 to 32.</param>
     /// <param name="shape">0 to 1, needs 2 or more segments. 0 is a flat chamfer, 0.42 a true round, 1 keeps the original sharp corner.</param>
+    /// <param name="smoothing">Set the whole mesh's smoothing angle as well, 0 to 180 degrees. About 5 keeps the flat faces beside the bevel flat. Leave out to keep the mesh's own.</param>
     [McpTool( "mesh_bevel_edges" )]
-    public static object BevelEdges( string id, int[] edges, float distance = 5f, [Sandbox.Range( 1, 32 )] int segments = 1, [Sandbox.Range( 0, 1 )] float shape = 0.42f )
+    public static object BevelEdges( string id, int[] edges, float distance = 5f, [Sandbox.Range( 1, 32 )] int segments = 1, [Sandbox.Range( 0, 1 )] float shape = 0.42f, float? smoothing = null )
     {
         var (component, session) = ForEdit( id );
         var handles = Edges( component.Mesh, edges );
@@ -30,6 +32,8 @@ public static class MeshEdgeTools
         RequireFinite( "distance and shape", distance, shape );
         if ( distance <= 0 )
             throw new Exception( "Distance must be above 0" );
+        if ( smoothing is { } angle )
+            RequireSmoothing( angle );
 
         // The engine never checks that a face's new corners stay in order; past this they cross into a bow-tie face
         // the engine can't triangulate (it lands in PolygonMesh.BadFaces), so it neither renders nor collides
@@ -41,6 +45,7 @@ public static class MeshEdgeTools
         var ok = Edit( session, component, "Bevel Edges", mesh =>
         {
             // The same mode and UV follow-up as the editor's bevel: faces the bevel can't texture are aligned to the grid
+            var sides = BevelSides( mesh, handles );
             var needingUVs = new List<FaceHandle>();
             if ( !mesh.BevelEdges( handles, PolygonMesh.BevelEdgesMode.RemoveClosedEdges, segments, distance, shape, outNewFaces: added, outFacesNeedingUVs: needingUVs ) )
                 return false;
@@ -49,6 +54,8 @@ public static class MeshEdgeTools
                 mesh.TextureAlignToGrid( mesh.Transform, face );
 
             mesh.ComputeFaceTextureParametersFromCoordinates( added );
+            WrapBevel( mesh, sides, added );
+            component.SmoothingAngle = smoothing ?? component.SmoothingAngle;
             return true;
         }, ok => ok );
 
@@ -286,31 +293,129 @@ public static class MeshEdgeTools
     }
 
     /// <summary>
-    /// Move one vertex to a new position in the object's local space; the faces using it follow. The user
-    /// can undo this.
+    /// Move vertices to new positions in the object's local space; the faces using them follow. Give vertex and
+    /// position for one, or vertices and positions for several in one undo step. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
-    /// <param name="vertex">The vertex's index from mesh_get_info.</param>
-    /// <param name="position">New local position as 'x,y,z'.</param>
+    /// <param name="vertex">One vertex's index from mesh_get_info.</param>
+    /// <param name="position">That vertex's new local position as 'x,y,z'.</param>
+    /// <param name="vertices">Several vertices' indices, instead of vertex.</param>
+    /// <param name="positions">Their new local positions, each 'x,y,z', in the same order.</param>
     [McpTool( "mesh_set_vertex_position" )]
-    public static object SetVertexPosition( string id, int vertex, string position )
+    public static object SetVertexPosition( string id, int vertex = -1, string position = "", int[] vertices = null, string[] positions = null )
     {
-        var to = McpHelpers.Point( "position", position );
-        var (component, session) = ForEdit( id );
-        var handle = Vertices( component.Mesh, [vertex] )[0];
-        RequireFinite( "position", to.x, to.y, to.z );
-        var previous = component.Mesh.GetVertexPosition( handle );
+        var one = vertex != -1 || !string.IsNullOrWhiteSpace( position );
+        var several = vertices is { Length: > 0 } || positions is { Length: > 0 };
+        if ( one == several )
+            throw new Exception( $"Give vertex and position, or vertices and positions{(one ? ", not both" : "")}" );
 
-        Edit( session, component, "Move Vertex", mesh =>
+        if ( one )
+            (vertices, positions) = ([vertex], [position]);
+        if ( vertices?.Length != positions?.Length )
+            throw new Exception( $"{vertices?.Length ?? 0} vertices and {positions?.Length ?? 0} positions - give one position for each vertex" );
+
+        var to = positions.Select( ( p, i ) => McpHelpers.Point( one ? "position" : $"positions[{i}]", p ) ).ToArray();
+        var (component, session) = ForEdit( id );
+        var handles = Vertices( component.Mesh, vertices );
+        if ( handles.Length < vertices.Length )
+            throw new Exception( "A vertex appears twice in vertices - give each one position" );
+        RequireFinite( one ? "position" : "positions", to.SelectMany( p => new[] { p.x, p.y, p.z } ).ToArray() );
+        var previous = handles.Select( component.Mesh.GetVertexPosition ).ToArray();
+
+        Edit( session, component, one ? "Move Vertex" : "Move Vertices", mesh =>
         {
-            mesh.SetVertexPosition( handle, to );
+            for ( var i = 0; i < handles.Length; i++ )
+                mesh.SetVertexPosition( handles[i], to[i] );
 
             // The texture stays put while the faces move, as with the editor's texture lock off (its default)
             mesh.ComputeFaceTextureCoordinatesFromParameters();
             return 0;
         } );
 
-        return new { Id = component.GameObject.Id, Vertex = vertex, Previous = previous, Position = to };
+        return one
+            ? new { Id = component.GameObject.Id, Vertex = vertex, Previous = previous[0], Position = to[0] }
+            : new { Id = component.GameObject.Id, Vertices = handles.Select( ( v, i ) => new { v.Index, Previous = previous[i], Position = to[i] } ).ToArray() };
+    }
+
+    // Known by its plane: the engine can leave a face's index on a piece the bevel cuts off it
+    readonly record struct OldFace( int Index, Vector3 Normal, Vector3 Center, float Area )
+    {
+        internal static OldFace Of( PolygonMesh mesh, FaceHandle face )
+        {
+            mesh.ComputeFaceNormal( face, out var normal );
+            var p = mesh.GetFaceVertices( face ).Select( mesh.GetVertexPosition ).ToArray();
+            var area = p.Select( ( a, i ) => Vector3.Cross( a - p[0], p[(i + 1) % p.Length] - p[0] ) ).Aggregate( ( a, b ) => a + b ).Length / 2;
+            return new( face.Index, normal, mesh.GetFaceCenter( face ), area );
+        }
+
+        internal bool Holds( OldFace other ) => Normal.Dot( other.Normal ) > 0.999f && MathF.Abs( Normal.Dot( other.Center - Center ) ) < 0.1f;
+    }
+
+    /// <summary>The two faces of each edge before a bevel, the larger first: the texture is wrapped from that one.</summary>
+    static (OldFace From, OldFace To)[] BevelSides( PolygonMesh mesh, HalfEdgeHandle[] edges ) => edges.Where( e => !mesh.IsEdgeOpen( e ) ).Select( e =>
+    {
+        mesh.GetFacesConnectedToEdge( e, out var a, out var b );
+        var sides = new[] { OldFace.Of( mesh, a ), OldFace.Of( mesh, b ) }.OrderByDescending( f => f.Area ).ThenBy( f => f.Index ).ToArray();
+        return (sides[0], sides[1]);
+    } ).ToArray();
+
+    /// <summary>
+    /// Wrap the texture over each band of a bevel, face by face from the larger old face, then over the corner patches from
+    /// a face already wrapped. The engine textures each half of a band from its own side, and a one-segment band from the
+    /// world grid. A face that can't be wrapped keeps that.
+    /// </summary>
+    static void WrapBevel( PolygonMesh mesh, (OldFace From, OldFace To)[] sides, List<FaceHandle> added )
+    {
+        var bevel = added.Where( f => f.IsValid ).ToHashSet();
+        var wrapped = new HashSet<FaceHandle>();
+
+        foreach ( var first in bevel )
+        {
+            mesh.GetFaceVerticesConnectedToFace( first, out var rim );
+            foreach ( var start in rim )
+            {
+                var from = mesh.GetHalfEdgeFace( mesh.GetOppositeHalfEdge( start ) );
+                if ( !from.IsValid || bevel.Contains( from ) )
+                    continue;
+
+                // Cross the band from edge to opposite edge until it reaches an old face again
+                var band = new List<FaceHandle>();
+                var (edge, face) = (start, first);
+                while ( bevel.Contains( face ) && !band.Contains( face ) && mesh.GetFaceVertices( face ).Length == 4 )
+                {
+                    band.Add( face );
+                    edge = mesh.GetOppositeHalfEdge( mesh.GetNextVertexInFace( mesh.GetNextVertexInFace( edge ) ) );
+                    face = mesh.GetHalfEdgeFace( edge );
+                }
+
+                if ( !face.IsValid || bevel.Contains( face ) || band.Any( wrapped.Contains ) )
+                    continue;
+
+                var (a, b) = (OldFace.Of( mesh, from ), OldFace.Of( mesh, face ));
+                if ( !sides.Any( s => s.From.Holds( a ) && s.To.Holds( b ) ) )
+                    continue;
+
+                foreach ( var next in band )
+                {
+                    if ( !mesh.TextureWrapFromFace( from, next ) )
+                        break;
+
+                    wrapped.Add( next );
+                    from = next;
+                }
+            }
+        }
+
+        for ( var any = true; any; )
+        {
+            any = false;
+            foreach ( var patch in bevel.Except( wrapped ).OrderBy( f => f.Index ).ToArray() )
+            {
+                var source = Neighbours( mesh, patch ).Where( wrapped.Contains ).OrderBy( f => f.Index ).FirstOrDefault();
+                if ( source.IsValid && mesh.TextureWrapFromFace( source, patch ) )
+                    any = wrapped.Add( patch );
+            }
+        }
     }
 
     /// <summary>

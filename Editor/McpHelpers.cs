@@ -75,12 +75,13 @@ internal static class McpHelpers
     }
 
     // new GameObject joins the pushed scene, so callers push the session's scene first. Parented before the
-    // position is set, so position stays a world position with or without a parent.
-    internal static GameObject CreateObject( string name, Vector3 position, GameObject parent )
+    // position and rotation are set, so both stay in world space with or without a parent.
+    internal static GameObject CreateObject( string name, Vector3 position, GameObject parent, Rotation? rotation = null )
     {
         var go = new GameObject( true, name );
         if ( parent is not null ) go.SetParent( parent, true );
         go.WorldPosition = position;
+        if ( rotation is { } r ) go.WorldRotation = r;
         return go;
     }
 

@@ -54,29 +54,29 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | Tool | What it does | Undo |
 |---|---|---|
 | `mesh_add_face` | Add a face through existing vertices, such as to close a hole left by mesh_remove_faces. | yes |
-| `mesh_bevel_edges` | Round off edges: replace each with a band of faces cut distance back into its neighbours. | yes |
+| `mesh_bevel_edges` | Round off edges: replace each with a band of faces cut distance back into its neighbours, the texture wrapped round it. | yes |
 | `mesh_bevel_vertices` | Cut corners off: replace each vertex with a small face whose corners sit distance along each edge that met there. | yes |
 | `mesh_bridge_edges` | Join two open edges with a new face, on one mesh or across two (the second is merged in, as the editor's bridge tool does). | yes |
 | `mesh_clip_faces` | Cut faces along a plane in the object's local space, splitting every face it crosses. | yes |
 | `mesh_connect_vertices` | Split a face by adding an edge between two of its vertices. | yes |
 | `mesh_create_arch` | Create a game object with a closed arch MeshComponent: a half-ellipse band of the given thickness standing on the xy plane, open underneath, running through along y. | yes |
-| `mesh_create_block` | Create a game object with a box-shaped MeshComponent centred on position, set up as the editor's block tool does (static, mesh collision, textures aligned to the grid). | yes |
+| `mesh_create_block` | Create a game object with a box-shaped MeshComponent centred on position, set up as the editor's block tool does (static, mesh collision, textures aligned to the grid), textures starting at the world origin so neighbours line up. | yes |
 | `mesh_create_cylinder` | Create a game object with a capped cylinder MeshComponent standing along z and centred on position. | yes |
-| `mesh_create_plane` | Create a game object with a single flat, upward-facing quad MeshComponent centred on position. | yes |
+| `mesh_create_plane` | Create a game object with a single flat, upward-facing, one-sided quad MeshComponent centred on position. | yes |
 | `mesh_create_wedge` | Create a game object with a wedge MeshComponent centred on position: a triangular prism with a flat base and a ridge along y at the top, like a roof. | yes |
 | `mesh_dissolve_edges` | Remove edges and merge the faces either side of each into one; vertices left in a straight line are removed too. | yes |
 | `mesh_extend_edges` | Grow new faces out of open edges, each extended amount units outward in the plane of its face - to widen a floor or continue a wall. | yes |
 | `mesh_extrude_faces` | Extrude faces: move them out and join them to where they were with new side faces. | yes |
 | `mesh_flip_faces` | Turn every face of the mesh inside out, reversing its normals - for a mesh that renders inside out or that should be seen from inside, like a room. | yes |
-| `mesh_get_info` | A mesh's faces, edges and vertices with the indices the other mesh tools take, each face's texture projection and each vertex's paint, plus its collision type and local bounds; `include` picks which kinds to list. | read only |
+| `mesh_get_info` | A mesh's faces, edges and vertices with the indices the other mesh tools take, each face's texture projection and each vertex's paint, plus its collision type, smoothing angle and local bounds; `include` picks which kinds to list. | read only |
 | `mesh_quad_slice_faces` | Slice faces into a grid of cutsX by cutsY extra cuts, measured along each face's own corners. | yes |
 | `mesh_remove_faces` | Delete faces, leaving a hole with open edges. | yes |
 | `mesh_scale_mesh` | Scale the mesh's vertices about the object's origin, changing its geometry rather than the object's transform (set_game_object does that). | yes |
 | `mesh_set_face_material` | Paint faces with a material, recomputing their texture coordinates as the editor's material tool does. | yes |
-| `mesh_set_texture_params` | Change how a texture is projected onto faces: the U and V axes it runs along (world space), its offset in texels and its scale in units per texel. | yes |
+| `mesh_set_texture_params` | Change how a texture is projected onto faces: the U and V axes it runs along (world space, or along one of the object's axes), its offset in texels and its scale in units per texel. | yes |
 | `mesh_set_vertex_blend` | Set the blend weights of vertices, on every face corner that uses them - what the editor's vertex paint tool writes in Blend mode for materials that blend several layers. | yes |
 | `mesh_set_vertex_color` | Set the vertex colour of vertices, on every face corner that uses them. | yes |
-| `mesh_set_vertex_position` | Move one vertex to a new position in the object's local space; the faces using it follow. | yes |
+| `mesh_set_vertex_position` | Move one or several vertices to new positions in the object's local space; the faces using them follow. | yes |
 | `mesh_split_edges` | Cut the mesh open along edges: each edge becomes two open edges with vertices of their own, so the faces either side are no longer joined there. | yes |
 | `mesh_thicken_faces` | Give faces thickness: copies them amount units back along their normals and joins the copy to the original with side faces - a plane becomes a slab. | yes |
 
