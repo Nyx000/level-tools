@@ -14,16 +14,23 @@ public static class MeshTools
 
     /// <summary>
     /// Create a game object with a box-shaped MeshComponent centred on position, set up as the editor's
-    /// block tool does (static, mesh collision, textures aligned to the grid). The user can undo this.
-    /// Returns the new object's id - mesh_get_info lists its faces, edges and vertices for the edit tools.
+    /// block tool does (static, mesh collision, textures aligned to the grid). Textures of all the mesh_create tools
+    /// start at the world origin, so neighbours line up where they are made; a later move carries the texture along, and
+    /// mesh_set_texture_params with offset '0,0' realigns it. The user can undo this. Returns the new object's id -
+    /// mesh_get_info lists its faces, edges and vertices for the edit tools.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the block's centre as 'x,y,z'.</param>
     /// <param name="size">Size along x, y and z as 'x,y,z'. Default 100,100,100.</param>
     /// <param name="material">Material asset path for every face, from asset_search with type 'vmat'.</param>
-    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position and angles stay in world space: the object keeps its world transform under the parent.</param>
+    /// <param name="angles">World rotation as 'pitch,yaw,roll'. Empty means no rotation. The texture axes turn with the object.</param>
+    /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
+    /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
+    /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     [McpTool( "mesh_create_block" )]
-    public static object CreateBlock( string name = "Block", string position = "", string size = "", string material = DefaultMaterial, string parent = "" )
+    public static object CreateBlock( string name = "Block", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
     {
         var h = Half( size );
 
@@ -36,26 +43,32 @@ public static class MeshTools
         // Every face is wound counter-clockwise seen from outside
         int[][] faces = [[4, 5, 6, 7], [3, 2, 1, 0], [0, 1, 5, 4], [7, 6, 2, 3], [1, 2, 6, 5], [4, 7, 3, 0]];
 
-        return Created( Create( name, position, material, vertices, faces, parent ) );
+        return Created( Create( name, position, material, vertices, faces, parent, new( angles, textureScale, textureAlong, smoothing ) ) );
     }
 
     /// <summary>
     /// Create a game object with a single flat, upward-facing quad MeshComponent centred on position. It
-    /// has no thickness - mesh_thicken_faces gives it some. The user can undo this. Returns the new object's id.
+    /// has no thickness and is one-sided: seen, and stopping traces and bodies, from its front only - use a thin block,
+    /// or mesh_thicken_faces, for a wall. The user can undo this. Returns the new object's id.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the plane's centre as 'x,y,z'.</param>
     /// <param name="size">Size along x and y as 'x,y'. Default 100,100.</param>
     /// <param name="material">Material asset path, from asset_search with type 'vmat'.</param>
-    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position and angles stay in world space: the object keeps its world transform under the parent.</param>
+    /// <param name="angles">World rotation as 'pitch,yaw,roll'. Empty means no rotation. The texture axes turn with the object.</param>
+    /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
+    /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
+    /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     [McpTool( "mesh_create_plane" )]
-    public static object CreatePlane( string name = "Plane", string position = "", string size = "", string material = DefaultMaterial, string parent = "" )
+    public static object CreatePlane( string name = "Plane", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
     {
         var s = McpHelpers.OptionalVector<Vector2>( "size", size, "100,100" ) ?? new Vector2( 100 );
         McpHelpers.RequirePositive( "size", new Vector3( s.x, s.y, 1 ) );
         float x = s.x / 2, y = s.y / 2;
 
-        return Created( Create( name, position, material, [new( -x, -y, 0 ), new( x, -y, 0 ), new( x, y, 0 ), new( -x, y, 0 )], [[0, 1, 2, 3]], parent ) );
+        return Created( Create( name, position, material, [new( -x, -y, 0 ), new( x, -y, 0 ), new( x, y, 0 ), new( -x, y, 0 )], [[0, 1, 2, 3]], parent, new( angles, textureScale, textureAlong, smoothing ) ) );
     }
 
     /// <summary>
@@ -67,10 +80,15 @@ public static class MeshTools
     /// <param name="size">Diameter along x and y and height along z as 'x,y,z'. Default 100,100,100.</param>
     /// <param name="segments">Sides around the cylinder, 3 to 64.</param>
     /// <param name="material">Material asset path, from asset_search with type 'vmat'.</param>
-    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position and angles stay in world space: the object keeps its world transform under the parent.</param>
+    /// <param name="angles">World rotation as 'pitch,yaw,roll'. Empty means no rotation. The texture axes turn with the object.</param>
+    /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
+    /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
+    /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     [McpTool( "mesh_create_cylinder" )]
     public static object CreateCylinder( string name = "Cylinder", string position = "", string size = "",
-        [Sandbox.Range( 3, 64 )] int segments = 16, string material = DefaultMaterial, string parent = "" )
+        [Sandbox.Range( 3, 64 )] int segments = 16, string material = DefaultMaterial, string parent = "",
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
     {
         var h = Half( size );
 
@@ -96,7 +114,7 @@ public static class MeshTools
             faces.Add( [2 * i, 2 * next, 2 * next + 1, 2 * i + 1] );
         }
 
-        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent ) );
+        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing ) ) );
     }
 
     /// <summary>
@@ -107,9 +125,14 @@ public static class MeshTools
     /// <param name="position">World position of the wedge's centre as 'x,y,z'.</param>
     /// <param name="size">Base width along x, length along y and ridge height along z as 'x,y,z'. Default 100,100,100.</param>
     /// <param name="material">Material asset path, from asset_search with type 'vmat'.</param>
-    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position and angles stay in world space: the object keeps its world transform under the parent.</param>
+    /// <param name="angles">World rotation as 'pitch,yaw,roll'. Empty means no rotation. The texture axes turn with the object.</param>
+    /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
+    /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
+    /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     [McpTool( "mesh_create_wedge" )]
-    public static object CreateWedge( string name = "Wedge", string position = "", string size = "", string material = DefaultMaterial, string parent = "" )
+    public static object CreateWedge( string name = "Wedge", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
     {
         var h = Half( size );
 
@@ -119,7 +142,7 @@ public static class MeshTools
             new( 0, -h.y, h.z ), new( 0, h.y, h.z ),
         ];
 
-        return Created( Create( name, position, material, vertices, [[3, 2, 1, 0], [0, 1, 4], [5, 2, 3], [0, 4, 5, 3], [1, 2, 5, 4]], parent ) );
+        return Created( Create( name, position, material, vertices, [[3, 2, 1, 0], [0, 1, 4], [5, 2, 3], [0, 4, 5, 3], [1, 2, 5, 4]], parent, new( angles, textureScale, textureAlong, smoothing ) ) );
     }
 
     /// <summary>
@@ -133,10 +156,15 @@ public static class MeshTools
     /// <param name="thickness">Thickness of the band, less than half the width and less than the height.</param>
     /// <param name="segments">Segments around the curve, 3 to 32.</param>
     /// <param name="material">Material asset path, from asset_search with type 'vmat'.</param>
-    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position and angles stay in world space: the object keeps its world transform under the parent.</param>
+    /// <param name="angles">World rotation as 'pitch,yaw,roll'. Empty means no rotation. The texture axes turn with the object.</param>
+    /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
+    /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
+    /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     [McpTool( "mesh_create_arch" )]
     public static object CreateArch( string name = "Arch", string position = "", string size = "", float thickness = 20f,
-        [Sandbox.Range( 3, 32 )] int segments = 8, string material = DefaultMaterial, string parent = "" )
+        [Sandbox.Range( 3, 32 )] int segments = 8, string material = DefaultMaterial, string parent = "",
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
     {
         var s = McpHelpers.OptionalPoint( "size", size, "100,50,100" ) ?? new Vector3( 100, 50, 100 );
         McpHelpers.RequirePositive( "size", s );
@@ -173,12 +201,12 @@ public static class MeshTools
         faces.Add( [0, 1, 3, 2] );
         faces.Add( [end, end + 2, end + 3, end + 1] );
 
-        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent ) );
+        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing ) ) );
     }
 
     /// <summary>
     /// A mesh's faces, edges and vertices with the indices the other mesh tools take, plus its collision
-    /// type and local bounds. Positions, normals and bounds are in the object's local space, the space
+    /// type, smoothing angle and local bounds. Positions, normals and bounds are in the object's local space, the space
     /// every mesh edit tool works in. An edge is listed by one of its two half-edge indices; either works.
     /// Each edge lists the faces it borders, up to two and without repeats: one for an open edge, two otherwise;
     /// an edge on no face lists none and is open. Indices can have gaps after faces or vertices are removed.
@@ -206,6 +234,7 @@ public static class MeshTools
             Name = component.GameObject.Name,
             Position = component.WorldPosition,
             component.Collision,
+            component.SmoothingAngle,
             Mesh = Counts( mesh ),
             Bounds = new { bounds.Mins, bounds.Maxs },
             Faces = !Listed( MeshPart.Faces ) ? null : mesh.FaceHandles.Take( limit ).Select( f =>

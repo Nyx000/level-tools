@@ -14,7 +14,7 @@ public static class MeshFaceTools
     /// <summary>
     /// Extrude faces: move them out and join them to where they were with new side faces. By default
     /// they move along their average normal by distance; offset moves them by an exact local vector
-    /// instead. The user can undo this. Returns the moved and the new side faces' indices.
+    /// instead. Side faces take texture scale and axes from the faces they stand on. The user can undo this. Returns the moved and the new side faces' indices.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="faces">Face indices from mesh_get_info.</param>
@@ -38,6 +38,7 @@ public static class MeshFaceTools
         var (moved, sides) = Edit( session, component, "Extrude Faces", mesh =>
         {
             mesh.ExtrudeFaces( handles, out var newFaces, out var connecting, move );
+            CarryTexture( mesh, connecting, newFaces );
             return (newFaces, connecting);
         } );
 
@@ -67,8 +68,8 @@ public static class MeshFaceTools
 
     /// <summary>
     /// Add a face through existing vertices, e.g. to fill a hole left by mesh_remove_faces. List the
-    /// vertices counter-clockwise as seen from the side the face should face. The user can undo this.
-    /// Returns the new face's index.
+    /// vertices counter-clockwise as seen from the side the face should face. Its texture
+    /// takes scale and axes from a face it borders. The user can undo this. Returns the new face's index.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertices">Three or more vertex indices from mesh_get_info, in winding order.</param>
@@ -98,6 +99,7 @@ public static class MeshFaceTools
 
             // AddFace leaves the texture axes zero, so every corner would share one UV; the engine's hole fill aligns too
             mesh.TextureAlignToGrid( mesh.Transform, added );
+            CarryTexture( mesh, [added] );
             return added;
         }, added => added.IsValid );
 
@@ -110,7 +112,7 @@ public static class MeshFaceTools
     /// <summary>
     /// Cut faces along a plane in the object's local space, splitting every face it crosses. Faces on the
     /// side the normal points away from are removed unless keepBoth is set, and the cut can be capped to
-    /// close the mesh. The user can undo this. Returns the cap faces' indices.
+    /// close the mesh; caps take texture scale and axes from a face they border. The user can undo this. Returns the cap faces' indices.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="point">A point on the plane as 'x,y,z', local space.</param>
@@ -134,6 +136,7 @@ public static class MeshFaceTools
         Edit( session, component, "Clip Faces", mesh =>
         {
             mesh.ClipFacesByPlaneAndCap( handles, new Plane( p, n.Normal ), !keepBoth, cap, newEdges, capFaces );
+            CarryTexture( mesh, capFaces );
             return 0;
         } );
 
@@ -143,7 +146,7 @@ public static class MeshFaceTools
     /// <summary>
     /// Give faces thickness: copies them amount units back along their normals and joins the copy to the
     /// original with side faces - a plane becomes a slab. Every edge on the outline of the faces must be
-    /// open, as on a plane or around a hole. The user can undo this. Returns the thickened faces' indices,
+    /// open, as on a plane or around a hole. New faces take texture scale and axes from the originals. The user can undo this. Returns the thickened faces' indices,
     /// which are the ones given.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
@@ -167,7 +170,9 @@ public static class MeshFaceTools
 
         var (ok, added) = Edit( session, component, "Thicken Faces", mesh =>
         {
+            var before = mesh.FaceHandles.ToHashSet();
             var thickened = mesh.ThickenFaces( handles, amount, out var outFaces );
+            CarryTexture( mesh, mesh.FaceHandles.Where( f => !before.Contains( f ) ).ToArray() );
             mesh.ComputeFaceTextureCoordinatesFromParameters();
             return (thickened, outFaces);
         }, r => r.Item1 );

@@ -37,7 +37,8 @@ public static class MeshSurfaceTools
     /// <summary>
     /// Change how a texture is projected onto faces: the U and V axes it runs along (world space), its
     /// offset in texels and its scale in units per texel. Only the arguments you give change; each face
-    /// keeps the rest of its own. The user can undo this. Returns each face's resulting parameters. The engine derives
+    /// keeps the rest of its own, except that scale without offset or axes scales the offset with it, so
+    /// neighbours stay aligned. The user can undo this. Returns each face's resulting parameters. The engine derives
     /// axes, offset and scale again from the face's UVs on load, clone and any transform change, so mesh_get_info can
     /// later report other values that map the same.
     /// </summary>
@@ -47,8 +48,10 @@ public static class MeshSurfaceTools
     /// <param name="vAxis">Direction the texture's V runs as 'x,y,z', e.g. '0,-1,0'.</param>
     /// <param name="offset">Texture offset as 'u,v' in texels.</param>
     /// <param name="scale">Texture scale as 'u,v'. The editor's default is 0.25,0.25.</param>
+    /// <param name="along">Axis of the object U follows, projected into each face, instead of uAxis and vAxis - for planks, beams and posts. Faces looking along it keep their own axes. Default changes nothing.</param>
     [McpTool( "mesh_set_texture_params" )]
-    public static object SetTextureParams( string id, int[] faces = null, string uAxis = "", string vAxis = "", string offset = "", string scale = "" )
+    public static object SetTextureParams( string id, int[] faces = null, string uAxis = "", string vAxis = "", string offset = "", string scale = "",
+        TextureAlong along = TextureAlong.Default )
     {
         const string Kept = "each face's own";
         var u = McpHelpers.OptionalPoint( "uAxis", uAxis, Kept );
@@ -58,8 +61,10 @@ public static class MeshSurfaceTools
         var (component, session) = ForEdit( id );
         var handles = FacesOrAll( component.Mesh, faces );
 
-        if ( u is null && v is null && o is null && s is null )
-            throw new Exception( "Give at least one of uAxis, vAxis, offset or scale" );
+        if ( u is null && v is null && o is null && s is null && along == TextureAlong.Default )
+            throw new Exception( "Give at least one of uAxis, vAxis, offset, scale or along" );
+        if ( along != TextureAlong.Default && (u is not null || v is not null) )
+            throw new Exception( "Give along or uAxis and vAxis, not both - along sets both axes" );
 
         Vector3 ua = u ?? default, va = v ?? default;
         Vector2 of = o ?? default, sc = s ?? default;
@@ -73,9 +78,13 @@ public static class MeshSurfaceTools
             {
                 mesh.GetFaceTextureParameters( face, out var axisU, out var axisV, out var faceScale );
 
-                // The engine keeps the offset in each axis' w component
-                var newU = new Vector4( u ?? (Vector3)axisU, o?.x ?? axisU.w );
-                var newV = new Vector4( v ?? (Vector3)axisV, o?.y ?? axisV.w );
+                var axes = along == TextureAlong.Default ? null : AxesAlong( mesh, face, along );
+
+                // The engine keeps the offset in each axis' w component, in texels, so a new scale shifts the texture
+                // unless the offset follows it
+                var keep = s is { } to && u is null && v is null ? faceScale / to : Vector2.One;
+                var newU = new Vector4( u ?? axes?.U ?? (Vector3)axisU, o?.x ?? axisU.w * keep.x );
+                var newV = new Vector4( v ?? axes?.V ?? (Vector3)axisV, o?.y ?? axisV.w * keep.y );
                 mesh.SetFaceTextureParameters( face, newU, newV, s ?? faceScale );
             }
 

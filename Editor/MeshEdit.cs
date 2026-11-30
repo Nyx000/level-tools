@@ -11,6 +11,11 @@ namespace LevelTools;
 
 internal readonly record struct MeshCounts( int Faces, int Vertices, int Edges );
 
+/// <summary>Which of the object's axes a texture's U runs along; Default is the engine's grid axes.</summary>
+public enum TextureAlong { Default, X, Y, Z }
+
+internal readonly record struct CreateOptions( string Angles, float TextureScale, TextureAlong Along, float Smoothing );
+
 internal static class MeshEdit
 {
     internal const string DefaultMaterial = "materials/dev/reflectivity_30.vmat";
@@ -52,6 +57,7 @@ internal static class MeshEdit
         var history = session.UndoSystem;
         history.Back.TryPeek( out var before );
         var redo = history.Forward.ToArray();
+        var unsaved = session.HasUnsavedChanges;
         T result;
 
         try
@@ -64,18 +70,20 @@ internal static class MeshEdit
         }
         catch ( Exception e )
         {
-            RollBack( history, before, redo, $"{undoName} failed ({e.Message})", e );
+            RollBack( session, before, redo, unsaved, $"{undoName} failed ({e.Message})", e );
             throw;
         }
 
         if ( succeeded?.Invoke( result ) == false )
-            RollBack( history, before, redo, $"{undoName} was refused", null );
+            RollBack( session, before, redo, unsaved, $"{undoName} was refused", null );
 
         return result;
     }
 
-    static void RollBack( UndoSystem history, UndoSystem.Entry before, UndoSystem.Entry[] redo, string failure, Exception cause )
+    static void RollBack( SceneEditorSession session, UndoSystem.Entry before, UndoSystem.Entry[] redo, bool unsaved, string failure, Exception cause )
     {
+        var history = session.UndoSystem;
+
         // When the scope's snapshot throws it records nothing, and the top entry is then the user's own
         if ( !history.Back.TryPeek( out var failed ) || ReferenceEquals( failed, before ) )
             throw new Exception( $"{failure} and recorded no undo entry to roll back with, so the mesh may be partly changed - check it with mesh_get_info", cause );
@@ -96,12 +104,22 @@ internal static class MeshEdit
         history.Forward.Clear();
         foreach ( var entry in redo.Reverse() )
             history.Forward.Push( entry );
+
+        // Recording it also marked the scene unsaved
+        if ( !unsaved )
+            session.HasUnsavedChanges = false;
     }
 
-    internal static MeshComponent Create( string name, string position, string material, Vector3[] vertices, int[][] faces, string parent )
+    internal static MeshComponent Create( string name, string position, string material, Vector3[] vertices, int[][] faces, string parent, CreateOptions options )
     {
         var at = OptionalPoint( "position", position, "the origin" ) ?? Vector3.Zero;
         RequireFinite( "position", at.x, at.y, at.z );
+        var turn = OptionalVector<Angles>( "angles", options.Angles, "no rotation" ) ?? default;
+        RequireFinite( "angles", turn.pitch, turn.yaw, turn.roll );
+        RequireFinite( "textureScale", options.TextureScale );
+        if ( options.TextureScale <= 0 )
+            throw new Exception( $"textureScale {options.TextureScale} must be above 0 - the editor's default is 0.25" );
+        RequireSmoothing( options.Smoothing );
 
         var (session, parentGo) = CreationTarget( parent );
         var mat = LoadMaterial( material );
@@ -111,18 +129,21 @@ internal static class MeshEdit
         foreach ( var face in faces )
             mesh.SetFaceMaterial( mesh.AddFace( face.Select( i => handles[i] ).ToArray() ), mat );
 
-        mesh.TextureAlignToGrid( Transform.Zero );
-
         using var sceneScope = session.Scene.Push();
         using var undoScope = session.UndoScope( $"Create {name}" ).WithGameObjectCreations().Push();
 
         // The same setup as the editor's block tool (PrimitiveTool.Create)
-        var go = CreateObject( name, at, parentGo );
+        var go = CreateObject( name, at, parentGo, turn.ToRotation() );
         go.IsStatic = true;
+
+        // The mesh has to know its place before its textures are laid out, or each would start at its own centre
+        mesh.SetTransform( go.WorldTransform );
+        foreach ( var face in mesh.FaceHandles )
+            SetTextureAxes( mesh, face, options.Along, options.TextureScale );
 
         var component = go.Components.Create<MeshComponent>( false );
         component.Mesh = mesh;
-        component.SmoothingAngle = 40f;
+        component.SmoothingAngle = options.Smoothing;
         component.Enabled = true;
 
         return component;
@@ -134,14 +155,110 @@ internal static class MeshEdit
             Mesh = Counts( component.Mesh ) };
     }
 
+    internal static void RequireSmoothing( float angle )
+    {
+        RequireFinite( "smoothing", angle );
+        if ( angle < 0 || angle > 180 )
+            throw new Exception( $"smoothing {angle} must be 0 to 180 degrees - the editor's default is 40" );
+    }
+
     // A missing path loads as the error material instead of failing, so check the file first
     internal static Material LoadMaterial( string path )
     {
         if ( string.IsNullOrWhiteSpace( path ) || !Sandbox.FileSystem.Mounted.FileExists( path ) && !Sandbox.FileSystem.Mounted.FileExists( path + "_c" ) )
-            throw new Exception( $"No material '{path}' - find materials with asset_search with type 'vmat'" );
+        {
+            throw new Exception( AssetSystem.FindByPath( path ) is not null
+                ? $"Material '{path}' is listed, but its compiled file isn't mounted in this project - pick another, or install its package"
+                : $"No material '{path}' - find materials with asset_search with type 'vmat'" );
+        }
 
         return Material.Load( path );
     }
+
+    // The engine's grid: PolygonMesh.ComputeTextureAxes and its tables are private
+    static readonly (Vector3 Normal, Vector3 U, Vector3 V)[] GridAxes =
+    [
+        (new( 0, 0, 1 ), new( 1, 0, 0 ), new( 0, -1, 0 )),
+        (new( 0, 0, -1 ), new( 1, 0, 0 ), new( 0, -1, 0 )),
+        (new( 0, -1, 0 ), new( 1, 0, 0 ), new( 0, 0, -1 )),
+        (new( 0, 1, 0 ), new( -1, 0, 0 ), new( 0, 0, -1 )),
+        (new( -1, 0, 0 ), new( 0, -1, 0 ), new( 0, 0, -1 )),
+        (new( 1, 0, 0 ), new( 0, 1, 0 ), new( 0, 0, -1 )),
+    ];
+
+    /// <summary>U along one of the object's axes, in the face's plane and in world space; null on a face that looks along it.</summary>
+    internal static (Vector3 U, Vector3 V)? AxesAlong( PolygonMesh mesh, FaceHandle face, TextureAlong along )
+    {
+        var axis = along switch { TextureAlong.X => new Vector3( 1, 0, 0 ), TextureAlong.Y => new Vector3( 0, 1, 0 ), _ => new Vector3( 0, 0, 1 ) };
+        mesh.ComputeFaceNormal( face, out var local );
+        if ( MathF.Abs( local.Dot( axis ) ) > 0.99f )
+            return null;
+
+        var (rotation, scale) = (mesh.Transform.Rotation, mesh.Transform.Scale);
+        var normal = (rotation * (local / scale)).Normal;
+        var turned = rotation * axis;
+        var u = (turned - normal * turned.Dot( normal )).Normal;
+        return (u, u.Cross( normal ));
+    }
+
+    // The grid axes of the face's local normal turn with the object, so equally turned neighbours share one grid
+    static (Vector3 U, Vector3 V) TextureAxes( PolygonMesh mesh, FaceHandle face, TextureAlong along )
+    {
+        if ( along != TextureAlong.Default && AxesAlong( mesh, face, along ) is { } axes )
+            return axes;
+
+        // On a 45 degree face the engine picks the last of equals, MaxBy the first
+        mesh.ComputeFaceNormal( face, out var normal );
+        var (_, u, v) = Enumerable.Reverse( GridAxes ).MaxBy( x => x.Normal.Dot( normal ) );
+        return (mesh.Transform.Rotation * u, mesh.Transform.Rotation * v);
+    }
+
+    static void SetTextureAxes( PolygonMesh mesh, FaceHandle face, TextureAlong along, Vector2 scale )
+    {
+        var (u, v) = TextureAxes( mesh, face, along );
+        mesh.SetFaceTextureParameters( face, new Vector4( u, 0 ), new Vector4( v, 0 ), scale );
+    }
+
+    static TextureAlong AlongOf( PolygonMesh mesh, FaceHandle face )
+    {
+        mesh.GetFaceTextureParameters( face, out var u, out _, out _ );
+        return Enum.GetValues<TextureAlong>().FirstOrDefault( x => MathF.Abs( TextureAxes( mesh, face, x ).U.Dot( ((Vector3)u).Normal ) ) > 0.999f );
+    }
+
+    /// <summary>
+    /// Texture new faces as the face each grew out of, where the engine lays them on the world grid at scale 0.25: its whole
+    /// projection where both look the same way, else its scale and the axis rule its U follows. A neighbour not in
+    /// lastChoice is the better source: an extrusion's side continues the face it stands on, not the face that moved.
+    /// </summary>
+    internal static void CarryTexture( PolygonMesh mesh, IEnumerable<FaceHandle> added, IEnumerable<FaceHandle> lastChoice = null )
+    {
+        var left = (added ?? []).Where( f => f.IsValid ).ToHashSet();
+        var late = (lastChoice ?? []).ToHashSet();
+
+        while ( left.Count > 0 )
+        {
+            var found = left.Select( f => (Face: f, Source: Neighbours( mesh, f ).Where( n => !left.Contains( n ) ).OrderBy( late.Contains ).FirstOrDefault()) )
+                .Where( x => x.Source.IsValid ).ToArray();
+            if ( found.Length == 0 )
+                return;
+
+            foreach ( var (face, source) in found )
+            {
+                mesh.GetFaceTextureParameters( source, out var u, out var v, out var scale );
+                mesh.ComputeFaceNormal( face, out var normal );
+                mesh.ComputeFaceNormal( source, out var sourceNormal );
+
+                if ( normal.Dot( sourceNormal ) > 0.9999f )
+                    mesh.SetFaceTextureParameters( face, u, v, scale );
+                else
+                    SetTextureAxes( mesh, face, AlongOf( mesh, source ), scale );
+
+                left.Remove( face );
+            }
+        }
+    }
+
+    internal static List<FaceHandle> Neighbours( PolygonMesh mesh, FaceHandle face ) => mesh.GetFacesConnectedToFace( face, out var faces ) ? faces : [];
 
     /// <summary>One half-edge per edge, the lower index of the pair - the index get_info shows.</summary>
     internal static IEnumerable<HalfEdgeHandle> Edges( PolygonMesh mesh ) => mesh.HalfEdgeHandles.Where( h => FullEdge( mesh, h ) == h );
