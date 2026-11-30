@@ -7,7 +7,7 @@ using static LevelTools.MeshEdit;
 
 namespace LevelTools;
 
-[McpToolset( "mesh", "Editable polygon meshes (MeshComponent) in the scene - create blocks, planes, cylinders, wedges and arches, read their faces, edges and vertices, and edit them: extrude, clip, bevel, bridge, slice, materials, texture alignment and vertex colours" )]
+[McpToolset( "mesh", "Editable polygon meshes (MeshComponent) in the scene - create blocks, planes, cylinders, spheres, wedges, arches, stairs and doorways, read their faces, edges and vertices, and edit them: extrude, clip, bevel, bridge, slice, materials, texture alignment and vertex colours" )]
 public static class MeshTools
 {
     public enum MeshPart { Faces, Edges, Vertices }
@@ -275,7 +275,7 @@ public static class MeshTools
         return values.Length == 1 ? (Vector4)values[0].ToColor() : null;
     }
 
-    static Vector3 Half( string size )
+    internal static Vector3 Half( string size )
     {
         var s = McpHelpers.OptionalPoint( "size", size, "100,100,100" ) ?? new Vector3( 100 );
         McpHelpers.RequirePositive( "size", s );

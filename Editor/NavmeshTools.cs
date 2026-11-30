@@ -12,7 +12,7 @@ using static LevelTools.McpHelpers;
 
 namespace LevelTools;
 
-[McpToolset( "navmesh", "AI navigation - build the scene's navmesh, place NavMeshAgent, NavMeshArea and NavMeshLink components, generate or unload tiles, and test paths" )]
+[McpToolset( "navmesh", "AI navigation - build the scene's navmesh and set the agent it is built for, place NavMeshAgent, NavMeshArea and NavMeshLink components, generate or unload tiles, and test paths" )]
 public static class NavmeshTools
 {
     // Each search runs on the editor thread, and height alone would set how many there are
@@ -373,8 +373,66 @@ public static class NavmeshTools
     }
 
     /// <summary>
+    /// Set the size and abilities of the agent the active scene's navmesh is built for; what isn't given stays.
+    /// A navmesh already built keeps the old settings until it is rebuilt - run navmesh_generate next. The three Max
+    /// settings for drops and jumps only act while the scene's GenerateLinks is on. Saves with the scene. The user can
+    /// undo this; the navmesh then needs rebuilding again. Returns the settings before and after.
+    /// </summary>
+    /// <param name="height">Agent height in units, at least 4: how much headroom walkable ground needs.</param>
+    /// <param name="radius">Agent radius in units, 0 to 508: the gap kept from walls and edges.</param>
+    /// <param name="step">Tallest step it climbs, in units.</param>
+    /// <param name="maxSlope">Steepest slope it walks, 0 to 90 degrees.</param>
+    /// <param name="maxDrop">Highest ledge a generated link drops off, in units.</param>
+    /// <param name="maxJumpDistance">Widest gap a generated link jumps, in units.</param>
+    /// <param name="maxJumpHeight">Highest a generated link jumps up, in units.</param>
+    [McpTool( "navmesh_set_agent" )]
+    public static object SetAgent( float? height = null, float? radius = null, float? step = null, float? maxSlope = null,
+        float? maxDrop = null, float? maxJumpDistance = null, float? maxJumpHeight = null )
+    {
+        // The engine keeps any number, and quietly builds with the nearest of these (NavMesh.CreateSettings)
+        const float most = 32767 * 4;
+        (string Name, float? Value, float Min, float Max)[] given =
+        [
+            ("height", height, 4, most), ("radius", radius, 0, 508), ("step", step, 0, most), ("maxSlope", maxSlope, 0, 90),
+            ("maxDrop", maxDrop, 0, most), ("maxJumpDistance", maxJumpDistance, 0, most), ("maxJumpHeight", maxJumpHeight, 0, most),
+        ];
+        if ( given.All( x => x.Value is null ) )
+            throw new Exception( $"Give at least one of {string.Join( ", ", given.Select( x => x.Name ) )} - navmesh_get_status shows them as they are" );
+        foreach ( var (name, value, min, max) in given )
+        {
+            if ( value is not { } v ) continue;
+            RequireFinite( name, v );
+            if ( v < min || v > max ) throw new Exception( $"{name} {v} must be {min} to {max}" );
+        }
+
+        var session = ActiveSession();
+        var navMesh = session.Scene.NavMesh;
+        var before = AgentSettings.Of( navMesh );
+        var after = new AgentSettings( height ?? before.Height, radius ?? before.Radius, step ?? before.Step, maxSlope ?? before.MaxSlope,
+            maxDrop ?? before.MaxDrop, maxJumpDistance ?? before.MaxJumpDistance, maxJumpHeight ?? before.MaxJumpHeight );
+
+        after.Apply( navMesh );
+        session.AddUndo( "NavMesh Agent", () => before.Apply( navMesh ), () => after.Apply( navMesh ) );
+        session.HasUnsavedChanges = true;
+
+        return new { Before = before, After = after, navMesh.GenerateLinks, Next = "Run navmesh_generate - the navmesh as built keeps the old settings" };
+    }
+
+    private readonly record struct AgentSettings( float Height, float Radius, float Step, float MaxSlope, float MaxDrop, float MaxJumpDistance, float MaxJumpHeight )
+    {
+        internal static AgentSettings Of( NavMesh m ) =>
+            new( m.AgentHeight, m.AgentRadius, m.AgentStepSize, m.AgentMaxSlope, m.AgentMaxDrop, m.AgentMaxJumpDistance, m.AgentMaxJumpHeight );
+
+        internal void Apply( NavMesh m )
+        {
+            (m.AgentHeight, m.AgentRadius, m.AgentStepSize, m.AgentMaxSlope) = (Height, Radius, Step, MaxSlope);
+            (m.AgentMaxDrop, m.AgentMaxJumpDistance, m.AgentMaxJumpHeight) = (MaxDrop, MaxJumpDistance, MaxJumpHeight);
+        }
+    }
+
+    /// <summary>
     /// The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred
-    /// generation, its agent settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink
+    /// generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink
     /// counts, disabled components included. Lists the agents with their game object ids and whether each
     /// is enabled.
     /// </summary>
@@ -397,6 +455,10 @@ public static class NavmeshTools
             AgentRadius = navMesh.AgentRadius,
             AgentStepSize = navMesh.AgentStepSize,
             AgentMaxSlope = navMesh.AgentMaxSlope,
+            navMesh.GenerateLinks,
+            navMesh.AgentMaxDrop,
+            navMesh.AgentMaxJumpDistance,
+            navMesh.AgentMaxJumpHeight,
             Bounds = new { Mins = navMesh.Bounds.Mins, Maxs = navMesh.Bounds.Maxs },
             AgentCount = agents.Count,
             AreaCount = scene.Components.GetAll<NavMeshArea>( FindMode.EverythingInDescendants ).Count(),
