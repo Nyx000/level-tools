@@ -30,24 +30,24 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `terrain_add_material` | Add a terrain material (.tmat) to a terrain's material list; one without textures is refused. | yes |
-| `terrain_blend_materials` | Set a two-material blend over a circle or along a stroke: a base material, an overlay material and how much of the overlay shows. | yes |
+| `terrain_add_material` | Add a terrain material (.tmat) to a terrain's material list; one without textures is refused, one without a height image warned about. | yes |
+| `terrain_blend_materials` | Set a two-material blend over a circle or along a stroke: a base material, an overlay material and how much of the overlay shows; a polyline of points in one step. | yes |
 | `terrain_clear_clutter` | Remove every object a ClutterComponent has scattered. | no |
-| `terrain_create` | Create a game object with a flat Terrain whose data is embedded in the scene, as adding a Terrain in the editor does. | yes |
-| `terrain_erode` | Hydraulic erosion over the whole heightmap or a soft-edged circle of it: simulated water droplets carve channels and deposit sediment downhill (Hans Theobald Beyer's particle method). | yes |
+| `terrain_create` | Create a game object with a flat Terrain whose data is embedded in the scene, as adding a Terrain in the editor does, flat at a base height. | yes |
+| `terrain_erode` | Hydraulic erosion over the whole heightmap or a soft-edged circle of it: simulated water droplets carve channels and deposit sediment downhill (Hans Theobald Beyer's particle method); returns the world Bounds it could change. | yes |
 | `terrain_export_heightmap` | Write the heightmap to a file in the project, replacing any file already there - this cannot be undone. | no (writes a file) |
-| `terrain_get_height` | The terrain height at a world position, from the heightmap texel under it. | read only |
-| `terrain_get_height_region` | Sample a square grid of terrain heights centred on a position, with the lowest, highest and average; null off the terrain and in holes. | read only |
+| `terrain_get_height` | The terrain height at a world position, from the heightmap texel under it, and whether it is a hole. | read only |
+| `terrain_get_height_region` | Sample a square grid of terrain heights centred on a position, with the lowest, highest and average; null off the terrain and in holes; BaseZ, the world z those heights are above. | read only |
 | `terrain_get_info` | A terrain's size, maximum height, resolution, clipmap settings, the range of heights it holds, and its materials with the index each one paints with. | read only |
 | `terrain_get_material_at` | The materials at a world position: the base and overlay material with their indices, the blend between them (0 all base, 1 all overlay), which one dominates, and whether the spot is a hole. | read only |
-| `terrain_import_heightmap` | Replace the whole heightmap from a file in the project. | yes |
-| `terrain_noise` | Fill the heightmap with fractal Perlin noise, all of it or a soft-edged circle. | yes |
-| `terrain_paint_material` | Paint one material over a circle or along a stroke, hard-edged or with a soft falloff, or only where the ground is steep enough or level enough, or high or low enough (heights above the terrain's base). | yes |
-| `terrain_regenerate_clutter` | Regenerate the objects a ClutterComponent scatters. | no |
+| `terrain_import_heightmap` | Replace the whole heightmap from a file in the project; warns when the source is 8-bit. | yes |
+| `terrain_noise` | Fill the heightmap with fractal Perlin noise, all of it or a soft-edged circle; returns the world Bounds it could change. | yes |
+| `terrain_paint_material` | Paint one material over a circle or along a stroke, hard-edged or with a soft falloff, or only where the ground is steep enough or level enough, or high or low enough (heights above the terrain's base); a polyline of points in one step; a .tmat not yet listed is added in the same undo. | yes |
+| `terrain_regenerate_clutter` | Regenerate the objects a ClutterComponent scatters; what a .clutter holds, and that disabling the component erases its scatter. | no |
 | `terrain_remove_material` | Remove a material from a terrain's list. | yes |
-| `terrain_set_height` | Sculpt a circle of the heightmap, or a stroke along a line for stream beds, roads and trenches; a level pad with a soft edge, or a bed that falls along its length. | yes |
-| `terrain_set_hole` | Cut a hole through the terrain over a circle, or fill one back in. | yes |
-| `terrain_stamp` | Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or Plateau, or a Ridge or Valley line turned by angle. | yes |
+| `terrain_set_height` | Sculpt a circle of the heightmap, or a stroke along a line for stream beds, roads and trenches; a level pad with a soft edge, or a bed that falls along its length; a polyline of points with a height at each, joints as deep as the legs; returns the world Bounds it could change. | yes |
+| `terrain_set_hole` | Cut a hole through the terrain over a circle, or along a stroke, or fill one back in; returns the circle as cut and, on request, the rim of the whole hole as ordered surface points. | yes |
+| `terrain_stamp` | Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or Plateau, or a Ridge or Valley line turned by angle; returns the world Bounds it could change. | yes |
 
 ### Mesh
 
