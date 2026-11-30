@@ -63,9 +63,10 @@ public static class TerrainMaterialTools
     }
 
     /// <summary>
-    /// Remove a material from a terrain's list. Later materials move down one index but painted texels
-    /// keep theirs, so texels of each later material now show the next one in the list, or nothing past
-    /// its end - repaint them with terrain_paint_material. The user can undo this.
+    /// Remove a material from a terrain's list. Later materials move down one index, and texels painted with
+    /// them are renumbered to match in the same undo step, so they still show the same material (TexelsRemapped
+    /// counts them). Texels painted with the removed material now show the one that takes its index - repaint
+    /// them with terrain_paint_material first. The user can undo this.
     /// </summary>
     /// <param name="material">The material's index, name or asset path, as terrain_get_info lists them.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
@@ -75,12 +76,41 @@ public static class TerrainMaterialTools
         var (terrain, session) = ForEdit( id );
         var index = MaterialIndex( terrain, material );
         var removed = terrain.Storage.Materials[index];
+        var (control, res) = (terrain.Storage.ControlMap, terrain.Storage.Resolution);
 
-        terrain.Storage.Materials.RemoveAt( index );
-        terrain.UpdateMaterialsBuffer();
-        AddUndo( session, terrain, "Remove Terrain Material", t => t.Storage.Materials.Insert( index, removed ), t => t.Storage.Materials.RemoveAt( index ) );
+        bool Later( CompactTerrainMaterial m ) => m.BaseTextureId > index || m.OverlayTextureId > index;
+        byte Down( byte i ) => i > index ? (byte)(i - 1) : i;
 
-        return new { Id = terrain.GameObject.Id, RemovedIndex = index, RemovedName = removed?.ResourceName, MaterialCount = terrain.Storage.Materials.Count };
+        // Only the rows and columns holding later indices are copied for undo
+        int left = res, top = res, right = -1, bottom = -1;
+        for ( var i = 0; i < control.Length; i++ )
+        {
+            if ( !Later( new CompactTerrainMaterial( control[i] ) ) ) continue;
+            (left, right, top, bottom) = (Math.Min( left, i % res ), Math.Max( right, i % res ), Math.Min( top, i / res ), Math.Max( bottom, i / res ));
+        }
+
+        Action<Terrain> take = t => { t.Storage.Materials.RemoveAt( index ); t.UpdateMaterialsBuffer(); };
+        Action<Terrain> put = t => { t.Storage.Materials.Insert( index, removed ); t.UpdateMaterialsBuffer(); };
+        take( terrain );
+
+        var remapped = 0;
+        if ( right < 0 )
+            AddUndo( session, terrain, "Remove Terrain Material", put, take );
+        else
+            CommitControl( session, terrain, "Remove Terrain Material", new RectInt( left, top, right - left + 1, bottom - top + 1 ), () =>
+            {
+                for ( var y = top; y <= bottom; y++ )
+                    for ( var x = left; x <= right; x++ )
+                    {
+                        var m = new CompactTerrainMaterial( control[y * res + x] );
+                        if ( !Later( m ) ) continue;
+                        control[y * res + x] = (m with { BaseTextureId = Down( m.BaseTextureId ), OverlayTextureId = Down( m.OverlayTextureId ) }).Packed;
+                        remapped++;
+                    }
+            }, put, take );
+
+        return new { Id = terrain.GameObject.Id, RemovedIndex = index, RemovedName = removed?.ResourceName, MaterialCount = terrain.Storage.Materials.Count,
+            TexelsRemapped = remapped };
     }
 
     /// <summary>
@@ -115,8 +145,8 @@ public static class TerrainMaterialTools
 
     /// <summary>
     /// Paint one material over a circle, or with to along a stroke from position to to, for paths, roads
-    /// and rivers. Without falloff it replaces whatever base, overlay and blend were there; with falloff it
-    /// fades into them toward the rim. With minSlope or maxSlope only ground that steep takes it, so one big
+    /// and rivers. By default it fades into what was there toward the rim; falloff None replaces whatever base,
+    /// overlay and blend were there, solid to the edge. With minSlope or maxSlope only ground that steep takes it, so one big
     /// circle puts rock on every cliff or snow on every ledge. With minHeight or maxHeight only ground that high takes
     /// it, for a snow line or a shore; heights are above the terrain's base, as terrain_get_height_region and
     /// terrain_get_height's Height read them, not world z (a trace's hit, or SurfaceZ). Slope and height limits
@@ -129,7 +159,7 @@ public static class TerrainMaterialTools
     /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts. Leave empty when giving points.</param>
     /// <param name="material">The material's index, name or asset path, as terrain_get_info lists them, or the path of a .tmat to add. Only indices 0 to 31 can be painted.</param>
     /// <param name="radius">Brush radius in units.</param>
-    /// <param name="falloff">How the material fades toward the rim. None paints it solid to the edge.</param>
+    /// <param name="falloff">How the material fades toward the rim. Smooth fades it out with no visible edge; None paints it solid to a stepped edge.</param>
     /// <param name="to">Stroke end as 'x,y,z'. Omit or leave empty to paint one circle. Parts of the stroke off the terrain are skipped.</param>
     /// <param name="points">A polyline as 'x,y,z' points, in place of position and to; one point is one circle. Legs off the terrain are skipped.</param>
     /// <param name="minSlope">Least steep ground it paints, in degrees from level.</param>
@@ -140,7 +170,7 @@ public static class TerrainMaterialTools
     /// <param name="heightFade">Units over which it fades in past those limits. 0 cuts off sharp at them.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_paint_material" )]
-    public static object PaintMaterial( string position = "", string material = "", float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.None,
+    public static object PaintMaterial( string position = "", string material = "", float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.Smooth,
         string to = "", [Sandbox.Range( 0, 90 )] float minSlope = 0f, [Sandbox.Range( 0, 90 )] float maxSlope = 90f,
         [Sandbox.Range( 0, 90 )] float slopeFade = 5f, float? minHeight = null, float? maxHeight = null, float heightFade = 0f, string id = "",
         string[] points = null )
@@ -170,7 +200,8 @@ public static class TerrainMaterialTools
     /// <summary>
     /// Set a two-material blend over a circle: a base material, an overlay material and how much of the
     /// overlay shows. Holes are kept. With to the brush runs along the line from position to to as one
-    /// stroke, with points along a polyline in their place. With falloff the blend fades into what was there toward the rim; over a material the blend
+    /// stroke, with points along a polyline in their place. By default the blend fades into what was there toward the rim (falloff None sets it to
+    /// the edge); over a material the blend
     /// doesn't use, it fades through its stronger material, since a texel holds only two. The user can undo
     /// this, a stroke in one step. TexelsChanged and StrokeLength are as for terrain_paint_material. Check
     /// with terrain_get_material_at.
@@ -180,13 +211,13 @@ public static class TerrainMaterialTools
     /// <param name="overlayIndex">Index of the overlay material.</param>
     /// <param name="blend">0 shows only the base, 1 only the overlay.</param>
     /// <param name="radius">Brush radius in units.</param>
-    /// <param name="falloff">How the blend fades toward the rim. None sets it unchanged to the edge.</param>
+    /// <param name="falloff">How the blend fades toward the rim. Smooth fades it out with no visible edge; None sets it unchanged to a stepped edge.</param>
     /// <param name="to">Stroke end as 'x,y,z'. Omit or leave empty to blend one circle. Parts of the stroke off the terrain are skipped.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     /// <param name="points">A polyline as 'x,y,z' points, in place of position and to; one point is one circle. Legs off the terrain are skipped.</param>
     [McpTool( "terrain_blend_materials" )]
     public static object BlendMaterials( string position = "", int baseIndex = 0, int overlayIndex = 1, [Sandbox.Range( 0, 1 )] float blend = 0.5f,
-        float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.None, string to = "", string id = "", string[] points = null )
+        float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.Smooth, string to = "", string id = "", string[] points = null )
     {
         var stroke = StrokePoints( position, to, points );
         var (terrain, session) = ForEdit( id );

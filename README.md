@@ -31,23 +31,23 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | Tool | What it does | Undo |
 |---|---|---|
 | `terrain_add_material` | Add a terrain material (.tmat) to a terrain's material list; one without textures is refused, one without a height image warned about. | yes |
-| `terrain_blend_materials` | Set a two-material blend over a circle or along a stroke: a base material, an overlay material and how much of the overlay shows; a polyline of points in one step. | yes |
+| `terrain_blend_materials` | Set a two-material blend over a circle or along a stroke: a base material, an overlay material and how much of the overlay shows, fading out at the rim unless asked for a hard edge; a polyline of points in one step. | yes |
 | `terrain_clear_clutter` | Remove every object a ClutterComponent has scattered. | no |
 | `terrain_create` | Create a game object with a flat Terrain whose data is embedded in the scene, as adding a Terrain in the editor does, flat at a base height. | yes |
 | `terrain_erode` | Hydraulic erosion over the whole heightmap or a soft-edged circle of it: simulated water droplets carve channels and deposit sediment downhill (Hans Theobald Beyer's particle method); returns the world Bounds it could change. | yes |
 | `terrain_export_heightmap` | Write the heightmap to a file in the project, replacing any file already there - this cannot be undone. | no (writes a file) |
-| `terrain_get_height` | The terrain height at a world position, from the heightmap texel under it, and whether it is a hole. | read only |
+| `terrain_get_height` | The terrain height at a world position, read between the texels round it as a trace meets the surface, and whether it is a hole. | read only |
 | `terrain_get_height_region` | Sample a square grid of terrain heights centred on a position, with the lowest, highest and average; null off the terrain and in holes; BaseZ, the world z those heights are above. | read only |
 | `terrain_get_info` | A terrain's size, maximum height, resolution, clipmap settings, the range of heights it holds, and its materials with the index each one paints with. | read only |
 | `terrain_get_material_at` | The materials at a world position: the base and overlay material with their indices, the blend between them (0 all base, 1 all overlay), which one dominates, and whether the spot is a hole. | read only |
 | `terrain_import_heightmap` | Replace the whole heightmap from a file in the project; warns when the source is 8-bit. | yes |
 | `terrain_noise` | Fill the heightmap with fractal Perlin noise, all of it or a soft-edged circle; returns the world Bounds it could change. | yes |
-| `terrain_paint_material` | Paint one material over a circle or along a stroke, hard-edged or with a soft falloff, or only where the ground is steep enough or level enough, or high or low enough (heights above the terrain's base); a polyline of points in one step; a .tmat not yet listed is added in the same undo. | yes |
+| `terrain_paint_material` | Paint one material over a circle or along a stroke, fading out at the rim or hard-edged, or only where the ground is steep enough or level enough, or high or low enough (heights above the terrain's base); a polyline of points in one step; a .tmat not yet listed is added in the same undo. | yes |
 | `terrain_regenerate_clutter` | Regenerate the objects a ClutterComponent scatters; what a .clutter holds, and that disabling the component erases its scatter. | no |
-| `terrain_remove_material` | Remove a material from a terrain's list. | yes |
-| `terrain_set_height` | Sculpt a circle of the heightmap, or a stroke along a line for stream beds, roads and trenches; a level pad with a soft edge, or a bed that falls along its length; a polyline of points with a height at each, joints as deep as the legs; returns the world Bounds it could change. | yes |
+| `terrain_remove_material` | Remove a material from a terrain's list; texels painted with later materials are renumbered so they still show them. | yes |
+| `terrain_set_height` | Sculpt a circle of the heightmap, or a stroke along a line for stream beds, roads and trenches, meeting the ground with no crease; a level pad with a soft edge, or a bed that falls along its length; a polyline of points with a height at each, joints as deep as the legs; returns the world Bounds it could change. | yes |
 | `terrain_set_hole` | Cut a hole through the terrain over a circle, or along a stroke, or fill one back in; returns its centre, radius and box and, on request, the rim of the whole hole as surface points, counter-clockwise. | yes |
-| `terrain_stamp` | Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or Plateau, or a Ridge or Valley line turned by angle; returns the world Bounds it could change. | yes |
+| `terrain_stamp` | Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or Plateau, or a Ridge or Valley line turned by angle, each meeting the ground with no step; Set keeps the ground at the rim; returns the world Bounds it could change. | yes |
 
 ### Mesh
 
@@ -150,6 +150,18 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 |---|---|---|
 | `import_material` | Write and compile a material from images or numbers: colour, normal, roughness, metalness, emission, translucency or cut-out, tint, texture scale, world size and two-sided drawing. For any shader, with its own features and inputs set by name (glass, blends, yours). Returns once its colour texture loads. | no (writes the material file) |
 | `import_model` | Write and compile a model from an FBX, OBJ or DMX file, with scale, hull or mesh collision, materials and LODs, and read back its size, triangles and unmapped materials. | no (writes the model file) |
+
+## Changed since 1.0
+
+Each line: what changed, and how to get the 1.0 result.
+
+- `terrain_paint_material` and `terrain_blend_materials`: `falloff` defaults to `Smooth` (was `None`, a hard stair-stepped edge). Pass `falloff="None"`.
+- `terrain_set_height`: `falloff` defaults to `Smooth` (was `Linear`, a crease at the rim and a point at the centre). Pass `falloff="Linear"`.
+- `terrain_stamp` Hill fades to the ground over the outer fifth of its radius (was 1.1% of its height at the rim, a small step). No argument restores it; only that outer fifth differs, by at most 5.6% of the height.
+- `terrain_stamp` Plateau rounds both ends of its slope (was straight from 0.6 of the radius, a crease at each end). `terrain_set_height` mode `Raise` (for Subtract, `Lower`) with `hardness=0.6`, `falloff="Linear"` gives the old Add shape.
+- `terrain_stamp` mode `Set` moves heights toward `height` by the shape, so the rim keeps the ground (was heights set to the shape, the rim dropped to height 0). Over ground at height 0 the result is the same as before; for the old result elsewhere, first `terrain_set_height` mode `Set`, `height=0`, `falloff="None"` over the same circle.
+- `terrain_get_height` reads between the four texels round the position (was the texel under it, up to half a texel's climb off). Read `terrain_get_height_region`, which still gives texel values.
+- `terrain_remove_material` renumbers texels painted with later materials, in the same undo step (was: they showed the next material in the list). No argument restores it: those texels showed the wrong material.
 
 ## Licence
 

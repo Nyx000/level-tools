@@ -243,9 +243,10 @@ public static class TerrainSculptTools
 
     /// <summary>
     /// Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or
-    /// Plateau, or a Ridge or Valley line turned by angle. Crater, Ridge and Valley fade to zero over
-    /// the outer fifth of the radius, so no shape ends in a wall at its edge. Add raises by the shape, Subtract lowers by it,
-    /// Set replaces heights with it. The user can undo this. TexelsChanged counts texels whose height changed; Bounds is
+    /// Plateau, or a Ridge or Valley line turned by angle. Hill, Crater, Ridge and Valley fade to zero over
+    /// the outer fifth of the radius, and Mesa and Plateau round both ends of their slope, so no shape ends in a step or
+    /// crease at its edge. Add raises by the shape, Subtract lowers by it, Set moves heights toward height by the shape:
+    /// its peak becomes height and its rim keeps the ground that was there. The user can undo this. TexelsChanged counts texels whose height changed; Bounds is
     /// the world box it could change (after it see terrain_set_height for what to rebuild). Check with terrain_get_height_region.
     /// </summary>
     /// <param name="position">Centre of the stamp as 'x,y,z'.</param>
@@ -274,7 +275,7 @@ public static class TerrainSculptTools
             var dist = t * r;
             var across = -dx * sin + dy * cos;
 
-            // These shapes are still well above zero at the radius, so they fade out over its outer fifth instead of ending in a wall
+            // These shapes are still above zero at the radius (a Hill 1.1%), so they fade out over its outer fifth instead of ending in a step
             var edgeFade = SmoothStep( Math.Clamp( (1f - t) / 0.2f, 0f, 1f ) );
 
             var profile = shape switch
@@ -283,14 +284,15 @@ public static class TerrainSculptTools
                 StampShape.Mesa => SmoothStep( t < 0.7f ? 1f : 1f - (t - 0.7f) / 0.3f ),
                 StampShape.Ridge => Gauss( across, sigma * MathF.Sqrt( 0.3f ) ) * edgeFade,
                 StampShape.Valley => -Gauss( across, sigma * MathF.Sqrt( 0.3f ) ) * edgeFade,
-                StampShape.Plateau => t < 0.6f ? 1f : Math.Max( 0f, 1f - (t - 0.6f) / 0.4f ),
-                _ => Gauss( dist, sigma )
+                StampShape.Plateau => SmoothStep( t < 0.6f ? 1f : 1f - (t - 0.6f) / 0.4f ),
+                _ => Gauss( dist, sigma ) * edgeFade
             };
 
             var current = HeightOf( terrain, map[i] );
             var raw = RawOf( terrain, mode switch
             {
-                StampMode.Set => height * profile,
+                // Toward height by how much of the shape is there, so the rim keeps the ground; over ground at 0 it is height * profile as before
+                StampMode.Set => current * (1f - MathF.Abs( profile )) + height * profile,
                 StampMode.Subtract => current - height * MathF.Abs( profile ),
                 _ => current + height * profile
             } );

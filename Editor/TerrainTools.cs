@@ -97,8 +97,9 @@ public static class TerrainTools
     }
 
     /// <summary>
-    /// The terrain height at a world position, from the heightmap texel under it. Height is above the
-    /// terrain's own base; SurfaceZ is the world Z of the surface there. IsHole says the spot is cut out, so
+    /// The terrain height at a world position, read between the four heightmap texels round it as the drawn and
+    /// colliding surface runs, so it matches a trace down. Height is above the terrain's own base; SurfaceZ is the
+    /// world Z of the surface there. Texel is the one under the position; IsHole says that texel is cut out, so
     /// nothing stands on it there.
     /// </summary>
     /// <param name="position">World position as 'x,y,z'. Only x and y matter.</param>
@@ -110,7 +111,7 @@ public static class TerrainTools
         var terrain = ForRead( id );
         var texel = RequireTexel( terrain, at );
         var i = texel.y * terrain.Storage.Resolution + texel.x;
-        var height = HeightOf( terrain, terrain.Storage.HeightMap[i] );
+        var height = SurfaceHeight( terrain, at );
 
         var local = terrain.WorldTransform.PointToLocal( at );
         var surface = terrain.WorldTransform.PointToWorld( new Vector3( local.x, local.y, height ) );
@@ -177,7 +178,8 @@ public static class TerrainTools
     /// Sculpt a circle of the heightmap, or with to a stroke from position to to, for stream beds, roads and
     /// trenches: one even band along the line, with no bumps where circles would overlap. Set moves heights
     /// toward height, Raise and Lower add or subtract it, Flatten moves them toward the height under position
-    /// (with points, the first point on the terrain) and Smooth toward their neighbours' average. Strength and falloff scale the change toward the rim.
+    /// (with points, the first point on the terrain) and Smooth toward their neighbours' average. Strength and falloff scale the change toward the rim,
+    /// by default with no crease where it meets the ground.
     /// Hardness holds full strength out to that share of the radius before the falloff starts, for a level pad
     /// or floor with a soft edge. Separate Raise and Lower strokes add up where they overlap, so chained calls dip or
     /// bulge at their shared ends; give points instead, a polyline in one call, where each texel takes only its
@@ -194,7 +196,7 @@ public static class TerrainTools
     /// <param name="height">Target height above the terrain base for Set; the amount for Raise and Lower. Unused by Flatten and Smooth.</param>
     /// <param name="radius">Brush radius in units.</param>
     /// <param name="strength">0 to 1, how far each texel moves toward its target at the centre.</param>
-    /// <param name="falloff">How strength fades to the rim, measured from the stroke's line.</param>
+    /// <param name="falloff">How strength fades to the rim, measured from the stroke's line. Smooth meets the ground with no crease; Linear leaves one at the rim and a point at the centre.</param>
     /// <param name="to">Stroke end as 'x,y,z'. Omit or leave empty to sculpt one circle. Parts of the stroke off the terrain are skipped.</param>
     /// <param name="hardness">0 to 1, the share of the radius held at full strength before the falloff starts. 0 fades from the line.</param>
     /// <param name="toHeight">Set along a stroke only: the target height at to, running evenly from height at position, over any part off the terrain too. Omit for one height.</param>
@@ -203,7 +205,7 @@ public static class TerrainTools
     /// <param name="heights">Set with points only: the target height at each point, one a point, running evenly along each leg. Omit for one height.</param>
     [McpTool( "terrain_set_height" )]
     public static object SetHeight( string position = "", HeightMode mode = HeightMode.Set, float height = 0f, float radius = 50f,
-        [Sandbox.Range( 0, 1 )] float strength = 1f, Falloff falloff = Falloff.Linear, string to = "",
+        [Sandbox.Range( 0, 1 )] float strength = 1f, Falloff falloff = Falloff.Smooth, string to = "",
         [Sandbox.Range( 0, 1 )] float hardness = 0f, float? toHeight = null, string id = "", string[] points = null, float[] heights = null )
     {
         RequireFinite( "height, strength, hardness and toHeight", height, strength, hardness, toHeight ?? 0f );

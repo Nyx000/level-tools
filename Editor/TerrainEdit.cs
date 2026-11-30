@@ -358,6 +358,22 @@ internal static class TerrainEdit
         _ => 1f - t
     };
 
+    /// <summary>
+    /// The height above the base of the surface at a world position: rendering and collision put each texel's height at
+    /// its centre, so it runs between the four texel centres round the point.
+    /// </summary>
+    internal static float SurfaceHeight( Terrain terrain, Vector3 world )
+    {
+        var (x, y) = TexelPoint( terrain, world );
+        var (res, map) = (terrain.Storage.Resolution, terrain.Storage.HeightMap);
+        double fx = Math.Clamp( x - 0.5, 0, res - 1 ), fy = Math.Clamp( y - 0.5, 0, res - 1 );
+        int x0 = Math.Min( (int)fx, res - 2 ), y0 = Math.Min( (int)fy, res - 2 );
+        float tx = (float)(fx - x0), ty = (float)(fy - y0);
+
+        float At( int cx, int cy ) => HeightOf( terrain, map[cy * res + cx] );
+        return (At( x0, y0 ) * (1 - tx) + At( x0 + 1, y0 ) * tx) * (1 - ty) + (At( x0, y0 + 1 ) * (1 - tx) + At( x0 + 1, y0 + 1 ) * tx) * ty;
+    }
+
     static Vector2Int UnclampedTexel( Terrain terrain, Vector3 world ) => Floor( TexelPoint( terrain, world ) );
 
     // Multiplied in float as before, so a texel boundary falls where it always has; doubles carry it on from there
