@@ -80,7 +80,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `mesh_set_texture_params` | Change how a texture is projected onto faces: the U and V axes it runs along (world space, or along one of the object's axes), its offset in texels and its scale in units per texel; returns the id and how many faces changed. | yes |
 | `mesh_set_vertex_blend` | Set the blend weights of vertices, on every face corner that uses them - what the editor's vertex paint tool writes in Blend mode for materials that blend several layers. | yes |
 | `mesh_set_vertex_color` | Set the vertex colour of vertices, on every face corner that uses them. | yes |
-| `mesh_set_vertex_position` | Move one or several vertices to new positions in the object's local space; the faces using them follow. Several return only a count. Warns of faces left out of one plane. | yes |
+| `mesh_set_vertex_position` | Move one or several vertices to new positions in the object's local space; the faces using them follow. Several return only a count. Warns of faces the move bent. | yes |
 | `mesh_split_edges` | Cut the mesh open along edges: each edge becomes two open edges with vertices of their own, so the faces either side are no longer joined there. | yes |
 | `mesh_thicken_faces` | Give faces thickness: copies them amount units back along their normals and joins the copy to the original with side faces - a plane becomes a slab. | yes |
 

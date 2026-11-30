@@ -103,21 +103,25 @@ public static class MeshEdgeTools
 
         var (ok, added, faces) = Edit( session, component, "Bevel Vertices", mesh =>
         {
-            // The engine rebuilds the faces round each corner under new indices, on the world grid; each gets back the
-            // projection of the old face in its plane. A corner face has only new vertices, and is textured from them
+            // The engine rebuilds the faces round each corner under new indices, on the world grid. A corner face lies
+            // within distance of one cut vertex; any other new face gets back the projection of the old face it shares
+            // most surviving vertices with, or failing that (every corner cut) the old face in its plane
             var before = mesh.FaceHandles.ToHashSet();
+            var cutAt = handles.Select( mesh.GetVertexPosition ).ToArray();
             var old = handles.SelectMany( v => FacesAt( mesh, v ) ).Distinct().Select( f =>
             {
                 mesh.GetFaceTextureParameters( f, out var u, out var v, out var scale );
-                return (Face: OldFace.Of( mesh, f ), U: u, V: v, Scale: scale);
+                return (Face: OldFace.Of( mesh, f ), Vertices: mesh.GetFaceVertices( f ).Except( handles ).ToHashSet(), U: u, V: v, Scale: scale);
             } ).ToArray();
             var done = mesh.BevelVertices( handles, distance, out var outVertices );
-            var cut = (outVertices ?? []).ToHashSet();
-            var fresh = mesh.FaceHandles.Where( f => !before.Contains( f ) ).ToLookup( f => mesh.GetFaceVertices( f ).All( cut.Contains ) );
+            var fresh = mesh.FaceHandles.Where( f => !before.Contains( f ) ).ToLookup( f =>
+                cutAt.Any( p => mesh.GetFaceVertices( f ).All( v => mesh.GetVertexPosition( v ).Distance( p ) <= distance * 1.01f ) ) );
             foreach ( var face in fresh[false] )
             {
-                var now = OldFace.Of( mesh, face );
-                foreach ( var was in old.Where( o => o.Face.Holds( now ) ).Take( 1 ) )
+                var (now, at) = (OldFace.Of( mesh, face ), mesh.GetFaceVertices( face ));
+                var shared = old.MaxBy( o => at.Count( o.Vertices.Contains ) );
+                var match = at.Any( shared.Vertices.Contains ) ? [shared] : old.Where( o => o.Face.Holds( now ) ).Take( 1 ).ToArray();
+                foreach ( var was in match )
                     mesh.SetFaceTextureParameters( face, was.U, was.V, was.Scale );
             }
 
@@ -200,6 +204,8 @@ public static class MeshEdgeTools
         var one = edgeA != -1 || edgeB != -1;
         if ( one == (edgesA is { Length: > 0 } || edgesB is { Length: > 0 }) )
             throw new Exception( $"Give edgeA and edgeB, or edgesA and edgesB{(one ? ", not both" : "")}" );
+        if ( one && (edgeA == -1 || edgeB == -1) )
+            throw new Exception( $"Give both edgeA and edgeB - {(edgeA == -1 ? "edgeA" : "edgeB")} is missing, and a bridge joins two edges" );
         if ( one )
             (edgesA, edgesB) = ([edgeA], [edgeB]);
         if ( edgesA?.Length != edgesB?.Length )
@@ -232,12 +238,12 @@ public static class MeshEdgeTools
         return new { Id = component.GameObject.Id, Face = faces[0].Index, Faces = Indices( faces ), Mesh = Counts( component.Mesh ) };
     }
 
-    // Handles of open edges, each given once: a bridged edge is no longer open
-    static HalfEdgeHandle[] OpenEdges( PolygonMesh mesh, int[] indices, string name )
+    // Handles of open edges in the order given; what for names the edit in the refusal
+    static HalfEdgeHandle[] OpenEdges( PolygonMesh mesh, int[] indices, string name, string what = "bridging" )
     {
         var handles = indices.Select( e => Edges( mesh, [e] )[0] ).ToArray();
         if ( handles.FirstOrDefault( e => !mesh.IsEdgeOpen( e ) ) is { IsValid: true } closed )
-            throw new Exception( $"Edge {closed.Index} of {name}'s mesh has faces on both sides - bridging needs open edges, the ones mesh_get_info marks Open" );
+            throw new Exception( $"Edge {closed.Index} of {name}'s mesh has faces on both sides - {what} needs open edges, the ones mesh_get_info marks Open" );
         return handles;
     }
 
@@ -332,14 +338,11 @@ public static class MeshEdgeTools
     public static object ExtendEdges( string id, int[] edges, float amount )
     {
         var (component, session) = ForEdit( id );
-        var handles = Edges( component.Mesh, edges );
-
         RequireFinite( "amount", amount );
         if ( amount == 0 )
             throw new Exception( "Give a non-zero amount" );
 
-        if ( handles.FirstOrDefault( e => !component.Mesh.IsEdgeOpen( e ) ) is { IsValid: true } closed )
-            throw new Exception( $"Edge {closed.Index} has faces on both sides - only open edges (Open in mesh_get_info) can be extended" );
+        var handles = OpenEdges( component.Mesh, Edges( component.Mesh, edges ).Select( e => e.Index ).ToArray(), "id", "extending" );
 
         var (ok, newEdges, newFaces) = Edit( session, component, "Extend Edges", mesh =>
         {
@@ -356,8 +359,9 @@ public static class MeshEdgeTools
     /// <summary>
     /// Move vertices to new positions in the object's local space; the faces using them follow. Give vertex and
     /// position for one, or vertices and positions for several in one undo step. One returns its previous and new
-    /// position; several return only how many moved. Warning names the faces left out of one plane by more than 0.5
-    /// units, and is left out when there are none. The user can undo this.
+    /// position; several return only how many moved. Warning names the faces this call bent: a corner more than 0.5
+    /// units off the plane of the others, where it was flat before; it is left out when there are none. The user can
+    /// undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertex">One vertex's index from mesh_get_info.</param>
@@ -384,6 +388,8 @@ public static class MeshEdgeTools
             throw new Exception( "A vertex appears twice in vertices - give each one position" );
         RequireFinite( one ? "position" : "positions", to.SelectMany( p => new[] { p.x, p.y, p.z } ).ToArray() );
         var previous = handles.Select( component.Mesh.GetVertexPosition ).ToArray();
+        var touched = handles.SelectMany( v => FacesAt( component.Mesh, v ) ).Distinct().ToArray();
+        var flat = touched.Where( f => OutOfPlane( component.Mesh, f ) <= MostBend ).ToArray();
 
         Edit( session, component, one ? "Move Vertex" : "Move Vertices", mesh =>
         {
@@ -395,9 +401,10 @@ public static class MeshEdgeTools
             return 0;
         } );
 
-        // A face whose corners leave one plane is split into triangles along a diagonal the engine picks
+        // A face whose corners leave one plane is split into triangles along a diagonal the engine picks; only faces
+        // this call bent are named
         var mesh = component.Mesh;
-        var bent = handles.SelectMany( v => FacesAt( mesh, v ) ).Distinct().Select( f => (f.Index, Off: OutOfPlane( mesh, f )) ).Where( x => x.Off > 0.5f ).OrderBy( x => x.Index ).ToArray();
+        var bent = flat.Select( f => (f.Index, Off: OutOfPlane( mesh, f )) ).Where( x => x.Off > MostBend ).OrderBy( x => x.Index ).ToArray();
         var warning = bent.Length == 0 ? null
             : $"{(bent.Length == 1 ? "Face" : "Faces")} {string.Join( ", ", bent.Select( x => x.Index ) )} {(bent.Length == 1 ? "is" : "are")} no longer flat (up to {bent.Max( x => x.Off ):0.#} units out of plane): each renders and collides as triangles with a crease - move the other corners too, or split it with mesh_connect_vertices";
 
@@ -412,11 +419,25 @@ public static class MeshEdgeTools
     static IEnumerable<FaceHandle> FacesAt( PolygonMesh mesh, VertexHandle vertex ) =>
         mesh.GetFaceVerticesConnectedToVertex( vertex, out var corners ) ? corners.Select( mesh.GetHalfEdgeFace ).Where( f => f.IsValid ) : [];
 
+    const float MostBend = 0.5f;
+
+    // How far the farthest corner lies from the plane of three consecutive others, the worst over the face: a corner lifted
+    // by d reads about d, where the average plane would split it four ways
     static float OutOfPlane( PolygonMesh mesh, FaceHandle face )
     {
-        mesh.ComputeFaceNormal( face, out var normal );
-        var center = mesh.GetFaceCenter( face );
-        return mesh.GetFaceVertices( face ).Max( v => MathF.Abs( normal.Dot( mesh.GetVertexPosition( v ) - center ) ) );
+        var p = mesh.GetFaceVertices( face ).Select( mesh.GetVertexPosition ).ToArray();
+        var worst = 0f;
+        for ( var i = 0; i < p.Length; i++ )
+        {
+            var (a, b) = (p[(i + 1) % p.Length] - p[i], p[(i + 2) % p.Length] - p[i]);
+            var normal = Vector3.Cross( a, b );
+            // three corners nearly in a line make a plane that tips at the slightest bend
+            if ( normal.Length < 0.05f * a.Length * b.Length )
+                continue;
+            worst = MathF.Max( worst, p.Max( q => MathF.Abs( normal.Normal.Dot( q - p[i] ) ) ) );
+        }
+
+        return worst;
     }
 
     // Known by its plane: the engine can leave a face's index on a piece the bevel cuts off it

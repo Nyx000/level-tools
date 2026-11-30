@@ -16,7 +16,7 @@ public static class MeshShapeTools
     /// Create a game object with a staircase MeshComponent filling size and centred on position, the shape the
     /// editor's Stairs tool makes: equal steps climbing toward +x, solid sides and back, open underneath. The sides
     /// are one face a step, so their edges are open too. A step is size.z / steps high; a player climbs one no higher
-    /// than its StepHeight (player_fits). As made, with step i counted from the bottom, faces 4i to 4i+3 are its tread,
+    /// than its StepHeight (player_fits; returned in world units). As made, with step i counted from the bottom, faces 4i to 4i+3 are its tread,
     /// riser, -y side and +y side, and face 4*steps the back. The user can undo this. Returns the new object's id, the
     /// StepHeight, and in world space Bottom, the foot of the first riser, and Top, the middle of the top tread, both
     /// midway across: a route for player_drive, or where a landing or the next flight meets it.
@@ -45,7 +45,8 @@ public static class MeshShapeTools
         var made = FromPrimitive( builder, h * 2, name, position, material, parent, new( angles, textureScale, textureAlong, smoothing, collision, color, textureOffset ) );
         var world = made.WorldTransform;
         var result = Created( made );
-        result["StepHeight"] = h.z * 2 / steps;
+        // In world units, as Bottom and Top are: the object can be scaled
+        result["StepHeight"] = h.z * 2 / steps * world.Scale.z;
         result["Bottom"] = world.PointToWorld( new Vector3( -h.x, 0, -h.z ) );
         result["Top"] = world.PointToWorld( new Vector3( h.x - h.x / steps, 0, h.z ) );
         return result;
@@ -57,8 +58,9 @@ public static class MeshShapeTools
     /// faces are the -x side's pieces (four, and the head's: one, or with an arch archSegments + 1), the same on the +x
     /// side, two on each end, three on top, two underneath, then RevealFaces: the -y and +y jambs and the head, one face
     /// or one an arch segment, looking into the opening. The user can undo this. Returns the new object's id, Opening,
-    /// the world box the opening fills (Mins, Maxs: for player_fits, a door or a frame), and RevealFaces, to paint or
-    /// trim the reveal with mesh_set_face_material.
+    /// the world axis-aligned bounds (Mins, Maxs) of the opening's box: exact when the doorway is turned in steps of 90
+    /// degrees, larger and taking in wall at other angles; with an arch it runs to the apex at full width - for
+    /// player_fits, a door or a frame. And RevealFaces, to paint or trim the reveal with mesh_set_face_material.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the wall's centre as 'x,y,z'.</param>
