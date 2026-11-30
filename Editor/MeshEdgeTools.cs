@@ -224,7 +224,7 @@ public static class MeshEdgeTools
         {
             component.Mesh = merged;
             component.RebuildMesh();
-            go.Destroy();
+            go.DestroyImmediate();
         }
 
         return new { Id = component.GameObject.Id, Face = face.Index, Merged = idB, Mesh = Counts( component.Mesh ) };
