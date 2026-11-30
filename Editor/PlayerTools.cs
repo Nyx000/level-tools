@@ -10,10 +10,11 @@ using static LevelTools.McpHelpers;
 
 namespace LevelTools;
 
-[McpToolset( "player", "The scene's player - its size and speeds, whether its body fits a spot or a line, and driving the real controller along a route in play" )]
+[McpToolset( "player", "The scene's player - its size and speeds, whether its body fits a spot or a line, and in play driving the real controller along a route and pressing input actions" )]
 public static class PlayerTools
 {
     const float MaxTimeout = 60f;
+    const float MaxPress = 10f;
     const int MaxPath = 64;
     const string Replaced = "a game that moves its player another way isn't covered";
 
@@ -102,11 +103,7 @@ public static class PlayerTools
         RequireFinite( "timeout", timeout );
         if ( timeout <= 0 || timeout > MaxTimeout ) throw new Exception( $"timeout {timeout} must be above 0 and at most {MaxTimeout} - split a longer route into several drives" );
 
-        if ( !Game.IsPlaying || Game.ActiveScene is not { } scene )
-            throw new Exception( "Not playing - play_start first, or use player_fits, which works in the editor" );
-        if ( Game.IsPaused || scene.TimeScale <= 0 ) throw new Exception( "The game is paused - play_pause with paused false first" );
-        Require3D( scene );
-
+        var scene = PlayScene( ", or use player_fits, which works in the editor" );
         var player = Controller( scene, id );
         RequireFree( player );
 
@@ -133,6 +130,158 @@ public static class PlayerTools
         }
     }
 
+    /// <summary>
+    /// In play, hold an input action down for a moment, looking at something first if asked, and let it go again, as a
+    /// key press would. Needs play mode; takes real time. For the player's use button (UseButton, 'use' by default)
+    /// TookIt is the component the PlayerController pressed, Tooltip what it shows, and Refused says why nothing took
+    /// it: nothing in reach (ReachLength from the eyes), or a component whose CanPress is false. What Press returns
+    /// doesn't count; the engine ignores it. For any other action all three are null. The action is let go and, with lookAt,
+    /// the eyes put back afterwards; what the press did is not.
+    /// </summary>
+    /// <param name="action">Input action name from the project's input settings, e.g. use, jump or attack1.</param>
+    /// <param name="seconds">Real seconds to hold it, above 0 and at most 10. At least one frame.</param>
+    /// <param name="lookAt">What to look at while pressing: 'x,y,z', or a game object id in the running scene for the centre of its bounds. Empty presses where the player looks.</param>
+    /// <param name="id">Game object id of the PlayerController. Empty takes the running scene's only active one.</param>
+    [McpTool( "player_press" )]
+    public static async Task<object> Press( string action = "use", float seconds = 0.1f, string lookAt = "", string id = "" )
+    {
+        RequireFinite( "seconds", seconds );
+        if ( seconds <= 0 || seconds > MaxPress ) throw new Exception( $"seconds {seconds} must be above 0 and at most {MaxPress}" );
+
+        var scene = PlayScene();
+        var name = Input.ActionNames.FirstOrDefault( x => string.Equals( x, action, StringComparison.OrdinalIgnoreCase ) )
+            ?? throw new Exception( $"No input action '{action}' - the project has {string.Join( ", ", Input.ActionNames )}" );
+        var player = Controller( scene, id );
+        RequireFree( player );
+        if ( player.Pressed.IsValid() ) throw new Exception( $"'{player.GameObject.Name}' is already pressing '{player.Pressed.GameObject.Name}' - let that end first" );
+        if ( Input.Suppressed ) throw new Exception( "The game has Input.Suppressed on, so no action reaches it - a menu or cutscene holds it; let it go first" );
+        var target = LookTarget( scene, lookAt );
+
+        var use = string.Equals( name, player.UseButton, StringComparison.OrdinalIgnoreCase );
+        var (eyes, stale) = (player.EyeAngles, player.Pressed);
+        var (aimed, held, heldFixed, done) = (0, 0, 0, false);
+        var (clock, pressed) = (Stopwatch.StartNew(), new Stopwatch());
+        object seen = null, result = new { TookIt = (object)null, Refused = (string)null, Tooltip = (object)null };
+
+        // Every frame and every fixed step has its own sample of the actions, taken anew before its hook
+        void Hold( ref int count, bool down )
+        {
+            if ( down || count > 0 )
+            {
+                Input.SetAction( name, down );
+                Input.SetLastAction( name, count > 0 );
+            }
+            count = down ? count + 1 : 0;
+        }
+
+        void Update()
+        {
+            if ( !player.IsValid() ) return;
+            if ( target is { } at && !(at - player.EyePosition).IsNearZeroLength ) player.EyeAngles = Rotation.LookAt( at - player.EyePosition ).Angles();
+
+            // What it hovers is found during the frame, and may be gone by the end of the one that presses it
+            if ( ++aimed <= 2 ) return;
+            if ( !pressed.IsRunning )
+            {
+                seen = Describe( player.Hovered );
+                pressed.Start();
+            }
+            Hold( ref held, pressed.Elapsed.TotalSeconds < seconds || aimed == 3 );
+        }
+
+        void Finish()
+        {
+            if ( use && held == 1 && player.IsValid() ) result = Outcome( scene, player, stale, seen );
+            done = pressed.IsRunning && held == 0 && heldFixed == 0;
+        }
+
+        IDisposable[] hooks =
+        [
+            scene.AddHook( GameObjectSystem.Stage.StartUpdate, -10000, Update, nameof( PlayerTools ), "player_press" ),
+            scene.AddHook( GameObjectSystem.Stage.StartFixedUpdate, -10000, () => Hold( ref heldFixed, held > 0 ), nameof( PlayerTools ), "player_press" ),
+            scene.AddHook( GameObjectSystem.Stage.FinishUpdate, 10000, Finish, nameof( PlayerTools ), "player_press" ),
+        ];
+
+        try
+        {
+            while ( !done )
+            {
+                if ( clock.Elapsed.TotalSeconds > seconds + 5 ) throw new Exception( "The game ran too few frames to finish the press - check editor_status, then press again" );
+                await NextFrame( scene, player, "press" );
+            }
+
+            return result;
+        }
+        finally
+        {
+            foreach ( var hook in hooks ) hook.Dispose();
+            // Also drops the press kept for the next network send, which outlives play
+            Input.Clear( name );
+            if ( target is not null && player.IsValid() ) player.EyeAngles = eyes;
+        }
+    }
+
+    static object Outcome( Scene scene, PlayerController player, Component stale, object seen )
+    {
+        var took = ReferenceEquals( player.Pressed, stale ) ? null : player.Pressed;
+        var (refuses, at) = took is null ? Looked( scene, player ) : default;
+        var tooltips = player.Tooltips.Where( t => ReferenceEquals( t.Pressable, took ?? (object)refuses ) );
+
+        return new
+        {
+            TookIt = took is null ? null : Describe( took ) ?? seen,
+            Refused = took is not null ? null
+                : !player.EnablePressing || !player.UseLookControls ? "The player's pressing is off (EnablePressing or UseLookControls) - the action was still pressed, for the game's own code to take"
+                : refuses is Component c ? $"'{c.GameObject.Name}' ({c.GetType().Name}) refused the press"
+                : $"Nothing to press within {player.ReachLength} units of the eyes - they look at {(at is null ? "nothing" : $"'{at.Name}'")} there",
+            Tooltip = (object)tooltips.Select( t => new { t.Title, t.Description, t.Icon, t.Enabled } ).FirstOrDefault(),
+        };
+    }
+
+    // As PlayerController.TryGetLookedAt, which keeps nothing of what refused
+    static (Component.IPressable Refuses, GameObject At) Looked( Scene scene, PlayerController player )
+    {
+        GameObject first = null;
+        for ( var radius = 0f; radius <= 4f; radius += 2f )
+        {
+            var hits = scene.Trace.Ray( player.EyePosition, player.EyePosition + player.EyeAngles.Forward * (player.ReachLength - radius) )
+                .IgnoreGameObjectHierarchy( player.GameObject ).Radius( radius ).HitTriggers().RunAll();
+
+            foreach ( var hit in hits )
+            {
+                var go = hit.Collider?.GameObject ?? hit.GameObject;
+                if ( !go.IsValid() ) continue;
+
+                first ??= go;
+                if ( go.Components.GetAll<Component.IPressable>( FindMode.InSelf | FindMode.InAncestors | FindMode.Enabled ).FirstOrDefault() is { } pressable )
+                    return (pressable, first);
+                if ( hit.Collider is null || !hit.Collider.IsTrigger ) break;
+            }
+        }
+
+        return (null, first);
+    }
+
+    static object Describe( Component c ) => c.IsValid() ? new { c.GameObject.Id, c.GameObject.Name, Component = c.GetType().Name } : null;
+
+    static Vector3? LookTarget( Scene scene, string lookAt )
+    {
+        if ( string.IsNullOrWhiteSpace( lookAt ) ) return null;
+        if ( Guid.TryParse( lookAt, out var guid ) ) return Object( scene, "lookAt", guid ).GetBounds().Center;
+
+        var at = Vector<Vector3>( "lookAt", lookAt, ", a game object id, or leave it empty to press where the player looks" );
+        RequireFinite( "lookAt", at.x, at.y, at.z );
+        return at;
+    }
+
+    static Scene PlayScene( string orElse = "" )
+    {
+        if ( !Game.IsPlaying || Game.ActiveScene is not { } scene ) throw new Exception( $"Not playing - play_start first{orElse}" );
+        if ( Game.IsPaused || scene.TimeScale <= 0 ) throw new Exception( "The game is paused - play_pause with paused false first" );
+        Require3D( scene );
+        return scene;
+    }
+
     static async Task<object> Follow( Scene scene, PlayerController player, Vector3[] route, float speed, float timeout )
     {
         var clock = Stopwatch.StartNew();
@@ -141,7 +290,7 @@ public static class PlayerTools
         // It still counts as on its old ground until the next physics step
         var settled = Now( scene ) + 0.1f;
         while ( clock.Elapsed.TotalSeconds < timeout && (Now( scene ) < settled || (!player.IsOnGround && Now( scene ) < settled + 1f)) )
-            await NextFrame( scene, player );
+            await DriveFrame( scene, player );
 
         var began = Now( scene );
         var path = new List<Vector3> { player.WorldPosition };
@@ -177,7 +326,7 @@ public static class PlayerTools
             }
 
             player.WishVelocity = Ahead().Normal * speed;
-            await NextFrame( scene, player );
+            await DriveFrame( scene, player );
         }
 
         var arrived = next == route.Length;
@@ -194,15 +343,20 @@ public static class PlayerTools
         };
     }
 
+    static async Task DriveFrame( Scene scene, PlayerController player )
+    {
+        await NextFrame( scene, player, "drive" );
+        if ( player.UseInputControls ) throw new Exception( "The game took the player's controls back during the drive - its own code sets UseInputControls" );
+    }
+
     // Real time, so a game paused midway is noticed instead of waited for
-    static async Task NextFrame( Scene scene, PlayerController player )
+    static async Task NextFrame( Scene scene, PlayerController player, string what )
     {
         await GameTask.DelayRealtime( 5 );
 
-        if ( !scene.IsValid() || !Game.IsPlaying ) throw new Exception( "Play stopped during the drive - play_start, then drive again" );
-        if ( !player.IsValid() ) throw new Exception( "The player was destroyed during the drive - look for something on the route that kills or respawns it" );
-        if ( Game.IsPaused || scene.TimeScale <= 0 ) throw new Exception( "The game was paused during the drive - play_pause with paused false, then drive again" );
-        if ( player.UseInputControls ) throw new Exception( "The game took the player's controls back during the drive - its own code sets UseInputControls" );
+        if ( !scene.IsValid() || !Game.IsPlaying ) throw new Exception( $"Play stopped during the {what} - play_start, then {what} again" );
+        if ( !player.IsValid() ) throw new Exception( $"The player was destroyed during the {what} - look for something that kills or respawns it" );
+        if ( Game.IsPaused || scene.TimeScale <= 0 ) throw new Exception( $"The game was paused during the {what} - play_pause with paused false, then {what} again" );
     }
 
     // Scene.TimeNow is internal
@@ -304,9 +458,7 @@ public static class PlayerTools
         {
             if ( !Guid.TryParse( id, out var guid ) )
                 throw new Exception( $"id '{id}' isn't a guid - leave it empty for the scene's only player, or give one find_game_objects shows" );
-            if ( scene.Directory.FindByGuid( guid ) is not { } go || go is Scene )
-                throw new Exception( $"id: no game object {guid} in '{scene.Name}' - find_game_objects shows the ids there" );
-
+            var go = Object( scene, "id", guid );
             return go.GetComponent<PlayerController>() ?? throw new Exception( $"'{go.Name}' has no enabled PlayerController (it has {Components( go )}) - {Replaced}" );
         }
 
@@ -318,6 +470,10 @@ public static class PlayerTools
             _ => throw new Exception( $"'{scene.Name}' has {all.Length} players - give the id of one: {string.Join( ", ", all.Select( c => $"{c.GameObject.Name} {c.GameObject.Id}" ) )}" ),
         };
     }
+
+    static GameObject Object( Scene scene, string argument, Guid guid ) =>
+        scene.Directory.FindByGuid( guid ) is { } go and not Scene ? go
+            : throw new Exception( $"{argument}: no game object {guid} in '{scene.Name}' - find_game_objects shows the ids there" );
 
     static PlayerController PrefabController( string prefab, string id )
     {

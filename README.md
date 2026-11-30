@@ -1,6 +1,6 @@
 # Level Tools
 
-Level Tools is an s&box editor library that adds 70 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, the project's collision rules with the object tags they act on, and checks with the player's own body and movement. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
+Level Tools is an s&box editor library that adds 75 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, the project's collision rules with the object tags they act on, and checks with the player's own body, movement and input. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
 
 ## Why not just `run_csharp`?
 
@@ -62,7 +62,10 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `mesh_create_arch` | Create a game object with a closed arch MeshComponent: a half-ellipse band of the given thickness standing on the xy plane, open underneath, running through along y. | yes |
 | `mesh_create_block` | Create a game object with a box-shaped MeshComponent centred on position, set up as the editor's block tool does (static, mesh collision, textures aligned to the grid), textures starting at the world origin so neighbours line up. | yes |
 | `mesh_create_cylinder` | Create a game object with a capped cylinder MeshComponent standing along z and centred on position. | yes |
+| `mesh_create_doorway` | Create a game object with a closed wall MeshComponent centred on position with a doorway through it along x, flat-topped or arched. | yes |
 | `mesh_create_plane` | Create a game object with a single flat, upward-facing, one-sided quad MeshComponent centred on position. | yes |
+| `mesh_create_sphere` | Create a game object with a closed sphere or ellipsoid MeshComponent centred on position. | yes |
+| `mesh_create_stairs` | Create a game object with a staircase MeshComponent centred on position, climbing toward +x, as the editor's Stairs tool makes it (open underneath). | yes |
 | `mesh_create_wedge` | Create a game object with a wedge MeshComponent centred on position: a triangular prism with a flat base and a ridge along y at the top, like a roof. | yes |
 | `mesh_dissolve_edges` | Remove edges and merge the faces either side of each into one; vertices left in a straight line are removed too. | yes |
 | `mesh_extend_edges` | Grow new faces out of open edges, each extended amount units outward in the plane of its face - to widen a floor or continue a wall. | yes |
@@ -89,9 +92,10 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `navmesh_create_link` | Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder between two points near the navmesh; warns about an end that won't connect to it. | yes |
 | `navmesh_generate` | Build the active scene's whole navmesh from its static and keyframed colliders and wait for it to finish. | no |
 | `navmesh_generate_tile` | Queue navmesh tiles for rebuilding over the next frames - the tile at a position, or every tile overlapping a box. | no |
-| `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included. | read only |
+| `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included. | read only |
 | `navmesh_query_path` | Find a path across the active scene's navmesh between two points, as an agent would walk it. | read only |
 | `navmesh_sample_grid` | Where the active scene's navmesh is, sampled on an evenly spaced grid: the navmesh's height at each point, or null where there is none. | read only |
+| `navmesh_set_agent` | Set the agent the active scene's navmesh is built for: height, radius, step, slope, and the drops and jumps of generated links; returns them before and after. Needs `navmesh_generate` to take effect. | yes |
 | `navmesh_set_defer_generation` | Turn deferred navmesh generation on or off for the active scene. | yes |
 | `navmesh_unload_tile` | Remove navmesh tiles - the tile at a position, or every tile overlapping a box - to free memory in open worlds. | no |
 
@@ -130,6 +134,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 |---|---|---|
 | `player_drive` | In play, drive the game's own PlayerController along a route at walk or run speed and report its path, whether it arrives and what stopped it; its controls, position, angles and velocity are put back. | no (play mode) |
 | `player_fits` | Whether the player's body fits at a spot or along a line on flat ground, standing or ducked, over one step, and what stops it; with no position, only the player's size, step height, walkable slope, speeds and tags. | read only |
+| `player_press` | In play, hold an input action such as use or jump for a moment, aiming the player's eyes at a target first, and report what took the press or why nothing did; the action is let go and the eyes put back. | no (play mode) |
 
 ## Licence
 
