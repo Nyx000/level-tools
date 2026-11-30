@@ -14,7 +14,9 @@ public static class ProjectTools
     /// <summary>
     /// Read the project's collision rules: each tag's default result and every tag pair's explicit result.
     /// A pair's rule wins over the defaults; with no pair, the less colliding of the two defaults applies,
-    /// and Unset means Collide. Give two tags to also get the Effective result between them.
+    /// and Unset means Collide. Give two tags to also get the Effective result between them. It compares only
+    /// those two: colliders also carry a hidden 'solid' tag, so a solid, solid pair (a new project has one) beats
+    /// tag defaults between bodies.
     /// </summary>
     /// <param name="tagA">First tag, for the Effective result. Optional.</param>
     /// <param name="tagB">Second tag, for the Effective result. Optional.</param>
@@ -39,8 +41,9 @@ public static class ProjectTools
 
     /// <summary>
     /// Set a collision rule and save it to ProjectSettings/Collision.config immediately. With tagB, sets the
-    /// rule for that pair of tags (order doesn't matter); without it, sets tagA's default. Unset removes the
-    /// entry. Tags are lowercased and trimmed. The user cannot undo this - to undo it, set the returned
+    /// rule for that pair of tags (order doesn't matter); without it, sets tagA's default. Colliders also carry a
+    /// hidden 'solid' tag, so while a solid, solid pair exists (a new project has one) a default doesn't change what
+    /// bodies do - set a pair. Unset removes the entry. Tags are lowercased and trimmed. The user cannot undo this - to undo it, set the returned
     /// Before value back.
     /// </summary>
     /// <param name="tagA">A tag, e.g. 'player'.</param>
@@ -88,7 +91,7 @@ public static class ProjectTools
     /// parents. Tags are lowercased and trimmed; a tag is 1 to 32 letters, digits, '.', '_' or '-'. Adding a
     /// tag a parent already carries does nothing, and an inherited tag can only be removed from the parent
     /// that has it. On a prefab instance the change is an override, which prefab_apply writes to the prefab.
-    /// The user can undo this. Returns the object's own tags Before and After, and the Inherited ones.
+    /// The user can undo this; a call that changes nothing records no undo step. Returns the object's own tags Before and After, and the Inherited ones.
     /// </summary>
     /// <param name="id">Game object id, from scene_tree or find_game_objects.</param>
     /// <param name="add">Tags to add, e.g. ['player'].</param>
@@ -106,14 +109,19 @@ public static class ProjectTools
             throw new Exception( $"'{both}' is in both add and remove - give it in one" );
 
         var before = OwnTags( go );
-        var session = McpHelpers.SessionOf( go );
 
-        using var sceneScope = session.Scene.Push();
-        // The scope's end refreshes the instance's prefab patch, which diffs the serialized Tags into an override
-        using ( session.UndoScope( "Set Tags" ).WithGameObjectChanges( go, GameObjectUndoFlags.Properties ).Push() )
+        // An undo scope records a step and marks the scene unsaved even when nothing in it changes
+        if ( toRemove.Any( t => go.Tags.Has( t, false ) ) || toAdd.Any( t => !go.Tags.Has( t ) ) )
         {
-            foreach ( var t in toRemove ) go.Tags.Remove( t );
-            go.Tags.Add( toAdd.ToArray() );
+            var session = McpHelpers.SessionOf( go );
+
+            using var sceneScope = session.Scene.Push();
+            // The scope's end refreshes the instance's prefab patch, which diffs the serialized Tags into an override
+            using ( session.UndoScope( "Set Tags" ).WithGameObjectChanges( go, GameObjectUndoFlags.Properties ).Push() )
+            {
+                foreach ( var t in toRemove ) go.Tags.Remove( t );
+                go.Tags.Add( toAdd.ToArray() );
+            }
         }
 
         // A root's parent is the scene, whose tags objects don't inherit

@@ -98,10 +98,10 @@ internal static class MeshEdit
             history.Forward.Push( entry );
     }
 
-    internal static MeshComponent Create( string name, Vector3? position, string material, Vector3[] vertices, int[][] faces, string parent )
+    internal static MeshComponent Create( string name, string position, string material, Vector3[] vertices, int[][] faces, string parent )
     {
-        if ( position is { } p )
-            RequireFinite( "position", p.x, p.y, p.z );
+        var at = OptionalPoint( "position", position, "the origin" ) ?? Vector3.Zero;
+        RequireFinite( "position", at.x, at.y, at.z );
 
         var (session, parentGo) = CreationTarget( parent );
         var mat = LoadMaterial( material );
@@ -117,7 +117,7 @@ internal static class MeshEdit
         using var undoScope = session.UndoScope( $"Create {name}" ).WithGameObjectCreations().Push();
 
         // The same setup as the editor's block tool (PrimitiveTool.Create)
-        var go = CreateObject( name, position ?? Vector3.Zero, parentGo );
+        var go = CreateObject( name, at, parentGo );
         go.IsStatic = true;
 
         var component = go.Components.Create<MeshComponent>( false );
@@ -130,7 +130,7 @@ internal static class MeshEdit
 
     internal static object Created( MeshComponent component )
     {
-        return new { Id = component.GameObject.Id, Name = component.GameObject.Name, Parent = ParentId( component.GameObject ), Position = component.WorldPosition,
+        return new { Id = component.GameObject.Id, Name = component.GameObject.Name, Parent = ParentOf( component.GameObject ), Position = component.WorldPosition,
             Mesh = Counts( component.Mesh ) };
     }
 
@@ -138,7 +138,7 @@ internal static class MeshEdit
     internal static Material LoadMaterial( string path )
     {
         if ( string.IsNullOrWhiteSpace( path ) || !Sandbox.FileSystem.Mounted.FileExists( path ) && !Sandbox.FileSystem.Mounted.FileExists( path + "_c" ) )
-            throw new Exception( $"No material '{path}' - find materials with asset_search type:vmat" );
+            throw new Exception( $"No material '{path}' - find materials with asset_search with type 'vmat'" );
 
         return Material.Load( path );
     }

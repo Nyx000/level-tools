@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Linq;
 using Editor;
 using Sandbox;
@@ -9,13 +8,13 @@ namespace LevelTools;
 
 /// <summary>
 /// The texels a brush covers: a circle, or a stroke from Centre to End. Region is the clamped bounding rectangle, the unit of undo.
+/// From and To are how far along the stroke as given Centre and End lie, 0 and 1 unless an end was trimmed off the terrain.
 /// </summary>
-internal readonly record struct TerrainBrush( Vector2Int Centre, Vector2Int End, int Radius, RectInt Region, int Resolution )
+internal readonly record struct TerrainBrush( Vector2Int Centre, Vector2Int End, int Radius, RectInt Region, int Resolution, float From = 0f, float To = 1f )
 {
     /// <summary>Visit each texel within the radius of the stroke with its index, offset from the centre and distance (0 on the stroke, 1 rim).</summary>
-    public int ForEach( Action<int, int, int, float> visit )
+    public void ForEach( Action<int, int, int, float> visit )
     {
-        var count = 0;
         for ( var y = Region.Top; y < Region.Top + Region.Height; y++ )
         {
             for ( var x = Region.Left; x < Region.Left + Region.Width; x++ )
@@ -25,11 +24,8 @@ internal readonly record struct TerrainBrush( Vector2Int Centre, Vector2Int End,
                 if ( distance > Radius ) continue;
 
                 visit( y * Resolution + x, dx, dy, distance / Radius );
-                count++;
             }
         }
-
-        return count;
     }
 
     /// <summary>Whether any texel of Region is under the brush: a stroke's bounding rectangle can overlap the terrain while the stroke misses it.</summary>
@@ -42,8 +38,11 @@ internal readonly record struct TerrainBrush( Vector2Int Centre, Vector2Int End,
         return false;
     }
 
-    /// <summary>How far along the stroke the nearest point to a texel lies, 0 at Centre to 1 at End; 0 for a circle.</summary>
-    public float Along( int dx, int dy )
+    /// <summary>How far along the stroke as given the nearest point to a texel lies, trimmed ends included.</summary>
+    public float Share( int dx, int dy ) => From + (To - From) * Along( dx, dy );
+
+    // 0 at Centre to 1 at End; 0 for a circle
+    float Along( int dx, int dy )
     {
         float sx = End.x - Centre.x, sy = End.y - Centre.y;
         var length2 = sx * sx + sy * sy;
@@ -144,7 +143,7 @@ internal static class TerrainEdit
 
         // Trimmed to the texels the brush could reach, so a far end can't overflow the integer texel maths
         var (a, b) = (TexelPoint( terrain, world ), TexelPoint( terrain, end ));
-        if ( !Clip( ref a, ref b, -texels - 1, res + texels + 1 ) )
+        if ( !Clip( ref a, ref b, -texels - 1, res + texels + 1, out var from, out var until ) )
             throw Missed();
 
         Vector2Int centre = Floor( a ), last = Floor( b );
@@ -155,7 +154,7 @@ internal static class TerrainEdit
         if ( right <= left || bottom <= top )
             throw Missed();
 
-        var brush = new TerrainBrush( centre, last, texels, new RectInt( left, top, right - left, bottom - top ), res );
+        var brush = new TerrainBrush( centre, last, texels, new RectInt( left, top, right - left, bottom - top ), res, from, until );
         return brush.Any() ? brush : throw Missed();
     }
 
@@ -164,19 +163,6 @@ internal static class TerrainEdit
 
     /// <summary>A stroke's length across the terrain's plane, any part off the terrain included; 0 for a circle.</summary>
     internal static float StrokeLength( Vector3 from, Vector3? to ) => to is { } end ? MathF.Round( new Vector2( end.x - from.x, end.y - from.y ).Length, 2 ) : 0f;
-
-    /// <summary>
-    /// An optional position given as text, in any form a Vector3 argument takes ('x,y,z', 'x y z', '[x,y,z]');
-    /// blank means none, which the caller's argument reads as emptyMeans.
-    /// </summary>
-    internal static Vector3? OptionalPoint( string name, string text, string emptyMeans )
-    {
-        if ( string.IsNullOrWhiteSpace( text ) )
-            return null;
-
-        return Vector3.TryParse( text, CultureInfo.InvariantCulture, out var v ) ? v
-            : throw new Exception( $"{name} '{text}' isn't a position - give it as 'x,y,z', or leave it empty for {emptyMeans}" );
-    }
 
     /// <summary>The circle a whole-heightmap tool is limited to, or null for the whole heightmap when there is no position.</summary>
     internal static TerrainBrush? RegionAt( Terrain terrain, Vector3? position, float? radius )
@@ -217,9 +203,11 @@ internal static class TerrainEdit
         return changed;
     }
 
-    // Liang-Barsky: trims segment a-b to the square lo..hi, in doubles so a far end keeps the line's direction; false when it misses
-    static bool Clip( ref (double X, double Y) a, ref (double X, double Y) b, double lo, double hi )
+    // Liang-Barsky: trims segment a-b to the square lo..hi, in doubles so a far end keeps the line's direction; false when it
+    // misses. from and to are how far along the untrimmed segment the new ends lie.
+    static bool Clip( ref (double X, double Y) a, ref (double X, double Y) b, double lo, double hi, out float from, out float to )
     {
+        (from, to) = (0f, 1f);
         double ax = a.X, ay = a.Y, dx = b.X - ax, dy = b.Y - ay, t0 = 0, t1 = 1;
         foreach ( var (p, q) in new[] { (-dx, ax - lo), (dx, hi - ax), (-dy, ay - lo), (dy, hi - ay) } )
         {
@@ -237,6 +225,7 @@ internal static class TerrainEdit
 
         a = (ax + dx * t0, ay + dy * t0);
         b = (ax + dx * t1, ay + dy * t1);
+        (from, to) = ((float)t0, (float)t1);
         return true;
     }
 

@@ -16,7 +16,7 @@ public static class MeshSurfaceTools
     /// does. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
-    /// <param name="material">Material asset path, from asset_search type:vmat.</param>
+    /// <param name="material">Material asset path, from asset_search with type 'vmat'.</param>
     /// <param name="faces">Face indices from mesh_get_info. Empty paints every face.</param>
     [McpTool( "mesh_set_face_material" )]
     public static object SetFaceMaterial( string id, string material, int[] faces = null )
@@ -48,18 +48,23 @@ public static class MeshSurfaceTools
     /// <param name="offset">Texture offset as 'u,v' in texels.</param>
     /// <param name="scale">Texture scale as 'u,v'. The editor's default is 0.25,0.25.</param>
     [McpTool( "mesh_set_texture_params" )]
-    public static object SetTextureParams( string id, int[] faces = null, Vector3? uAxis = null, Vector3? vAxis = null, Vector2? offset = null, Vector2? scale = null )
+    public static object SetTextureParams( string id, int[] faces = null, string uAxis = "", string vAxis = "", string offset = "", string scale = "" )
     {
+        const string Kept = "each face's own";
+        var u = McpHelpers.OptionalPoint( "uAxis", uAxis, Kept );
+        var v = McpHelpers.OptionalPoint( "vAxis", vAxis, Kept );
+        var o = McpHelpers.OptionalVector<Vector2>( "offset", offset, Kept );
+        var s = McpHelpers.OptionalVector<Vector2>( "scale", scale, Kept );
         var (component, session) = ForEdit( id );
         var handles = FacesOrAll( component.Mesh, faces );
 
-        if ( uAxis is null && vAxis is null && offset is null && scale is null )
+        if ( u is null && v is null && o is null && s is null )
             throw new Exception( "Give at least one of uAxis, vAxis, offset or scale" );
 
-        Vector3 ua = uAxis ?? default, va = vAxis ?? default;
-        Vector2 of = offset ?? default, sc = scale ?? default;
+        Vector3 ua = u ?? default, va = v ?? default;
+        Vector2 of = o ?? default, sc = s ?? default;
         RequireFinite( "uAxis, vAxis, offset and scale", ua.x, ua.y, ua.z, va.x, va.y, va.z, of.x, of.y, sc.x, sc.y );
-        if ( uAxis is { } u && u.IsNearlyZero() || vAxis is { } v && v.IsNearlyZero() || scale is { } s && (s.x == 0 || s.y == 0) )
+        if ( u is not null && ua.IsNearlyZero() || v is not null && va.IsNearlyZero() || s is not null && (sc.x == 0 || sc.y == 0) )
             throw new Exception( "Axes and scale can't be zero" );
 
         Edit( session, component, "Set Texture Parameters", mesh =>
@@ -69,9 +74,9 @@ public static class MeshSurfaceTools
                 mesh.GetFaceTextureParameters( face, out var axisU, out var axisV, out var faceScale );
 
                 // The engine keeps the offset in each axis' w component
-                var newU = new Vector4( uAxis ?? (Vector3)axisU, offset?.x ?? axisU.w );
-                var newV = new Vector4( vAxis ?? (Vector3)axisV, offset?.y ?? axisV.w );
-                mesh.SetFaceTextureParameters( face, newU, newV, scale ?? faceScale );
+                var newU = new Vector4( u ?? (Vector3)axisU, o?.x ?? axisU.w );
+                var newV = new Vector4( v ?? (Vector3)axisV, o?.y ?? axisV.w );
+                mesh.SetFaceTextureParameters( face, newU, newV, s ?? faceScale );
             }
 
             return 0;
@@ -108,35 +113,36 @@ public static class MeshSurfaceTools
 
     /// <summary>
     /// Set the blend weights of vertices, on every face corner that uses them - what the editor's vertex
-    /// paint tool writes in Blend mode for materials that blend several layers. x blends in the second layer,
-    /// y the third, z the fourth; w is never read. A Warning names the painted faces' materials that have no
+    /// paint tool writes in Blend mode for materials that blend several layers. r blends in the second layer,
+    /// g the third, b the fourth; a is never read. A Warning names the painted faces' materials that have no
     /// layers to blend or don't read a non-zero weight, and the weights are still written. No Warning is not a
     /// guarantee: the layers can look alike. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertices">Vertex indices from mesh_get_info.</param>
-    /// <param name="blend">Weights as 'r,g,b,a', each 0 to 1.</param>
+    /// <param name="blend">All four weights as 'r,g,b,a', each 0 to 1.</param>
     [McpTool( "mesh_set_vertex_blend" )]
-    public static object SetVertexBlend( string id, int[] vertices, Vector4 blend )
+    public static object SetVertexBlend( string id, int[] vertices, string blend )
     {
-        RequireFinite( "blend", blend.x, blend.y, blend.z, blend.w );
-        if ( new[] { blend.x, blend.y, blend.z, blend.w }.Any( x => x < 0 || x > 1 ) )
+        var w = McpHelpers.Vector<Vector4>( "blend", blend );
+        RequireFinite( "blend", w.x, w.y, w.z, w.w );
+        if ( new[] { w.x, w.y, w.z, w.w }.Any( x => x < 0 || x > 1 ) )
             throw new Exception( "Each blend weight must be 0 to 1" );
 
-        return Paint( id, vertices, "Set Vertex Blend", ( mesh, corner ) => mesh.SetVertexBlend( corner, new Color( blend.x, blend.y, blend.z, blend.w ) ),
-            m => BlendProblem( m, [blend.x, blend.y, blend.z, blend.w] ) );
+        return Paint( id, vertices, "Set Vertex Blend", ( mesh, corner ) => mesh.SetVertexBlend( corner, new Color( w.x, w.y, w.z, w.w ) ),
+            m => BlendProblem( m, [w.x, w.y, w.z, w.w] ) );
     }
 
-    // blendable.shader reads x from 2 layers, y from 3, z from 4 and never w (blendable.shader, MaterialMultiblend::From)
+    // blendable.shader reads r from 2 layers, g from 3, b from 4 and never a (as x, y, z, w; blendable.shader, MaterialMultiblend::From)
     static string BlendProblem( Material material, float[] weights )
     {
         var layers = BlendLayers( material );
         if ( layers == 0 )
             return "it has no layers to blend, so the weights won't show - give those faces a blendable.shader material with layers (often named *_blend) with mesh_set_face_material";
 
-        var unread = "xyzw".Where( ( _, i ) => weights[i] > 0 && (i == 3 || i >= layers) ).ToArray();
+        var unread = "rgba".Where( ( _, i ) => weights[i] > 0 && (i == 3 || i >= layers) ).ToArray();
         return unread.Length == 0 ? null
-            : $"it blends {layers + 1} layers and reads only {string.Join( ", ", "xyz".Take( Math.Min( layers, 3 ) ) )}, so {string.Join( ", ", unread )} won't show - move it to a weight the material reads, or use a material with more layers";
+            : $"it blends {layers + 1} layers and reads only {string.Join( ", ", "rgb".Take( Math.Min( layers, 3 ) ) )}, so {string.Join( ", ", unread )} won't show - move it to a weight the material reads, or use a material with more layers";
     }
 
     // Layers past the base one, counted from the shader flags as the editor's vertex paint tool counts them

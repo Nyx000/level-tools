@@ -18,9 +18,9 @@ public static class TerrainMaterialTools
     /// <summary>
     /// Add a terrain material (.tmat) to a terrain's material list. Its index is what terrain_paint_material
     /// and terrain_blend_materials paint with; a material already in the list keeps its index. The user
-    /// can undo this. Find materials with asset_search type:tmat.
+    /// can undo this. Find materials with asset_search with type 'tmat'.
     /// </summary>
-    /// <param name="materialPath">Terrain material asset path, e.g. 'materials/terrain/snow_02.tmat'.</param>
+    /// <param name="materialPath">Terrain material asset path, e.g. 'materials/sbox/terrain/grass/terrain_grass_a.tmat'.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_add_material" )]
     public static object AddMaterial( string materialPath, string id = "" )
@@ -29,7 +29,7 @@ public static class TerrainMaterialTools
         var materials = terrain.Storage.Materials;
 
         var material = ResourceLibrary.Get<TerrainMaterial>( materialPath )
-            ?? throw new Exception( $"No terrain material at '{materialPath}' - asset_search type:tmat lists them" );
+            ?? throw new Exception( $"No terrain material at '{materialPath}' - asset_search with type 'tmat' lists them" );
 
         var index = materials.IndexOf( material );
         if ( index < 0 )
@@ -74,14 +74,15 @@ public static class TerrainMaterialTools
     /// <param name="position">World position as 'x,y,z'. Only x and y matter.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool.ReadOnly( "terrain_get_material_at" )]
-    public static object GetMaterialAt( Vector3 position, string id = "" )
+    public static object GetMaterialAt( string position, string id = "" )
     {
+        var at = Point( "position", position );
         var terrain = ForRead( id );
 
         // The engine accepts the far edge itself and reads one texel past the row there, so its bounds are checked here first
-        RequireTexel( terrain, position );
-        var info = terrain.GetMaterialAtWorldPosition( position )
-            ?? throw new Exception( $"{position} is off the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
+        RequireTexel( terrain, at );
+        var info = terrain.GetMaterialAtWorldPosition( at )
+            ?? throw new Exception( $"{at} is off the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
 
         return new
         {
@@ -110,19 +111,19 @@ public static class TerrainMaterialTools
     /// <param name="to">Stroke end as 'x,y,z'. Omit or leave empty to paint one circle. Parts of the stroke off the terrain are skipped.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_paint_material" )]
-    public static object PaintMaterial( Vector3 position, string material, float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.None,
+    public static object PaintMaterial( string position, string material, float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.None,
         string to = "", string id = "" )
     {
-        var end = StrokeEnd( to );
+        var (at, end) = (Point( "position", position ), StrokeEnd( to ));
         var (terrain, session) = ForEdit( id );
         var index = PaintIndex( terrain, material );
         var target = new CompactTerrainMaterial( index, index, 0 );
 
-        var changed = EditControl( session, terrain, end is null ? "Terrain Paint" : "Terrain Paint Stroke", position, end, radius, falloff,
+        var changed = EditControl( session, terrain, end is null ? "Terrain Paint" : "Terrain Paint Stroke", at, end, radius, falloff,
             ( c, w ) => Mix( c, target, w ) );
 
         return new { Id = terrain.GameObject.Id, Index = index, Name = terrain.Storage.Materials[index]?.ResourceName, Falloff = falloff.ToString(),
-            StrokeLength = StrokeLength( position, end ), TexelsChanged = changed };
+            StrokeLength = StrokeLength( at, end ), TexelsChanged = changed };
     }
 
     /// <summary>
@@ -142,10 +143,10 @@ public static class TerrainMaterialTools
     /// <param name="to">Stroke end as 'x,y,z'. Omit or leave empty to blend one circle. Parts of the stroke off the terrain are skipped.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_blend_materials" )]
-    public static object BlendMaterials( Vector3 position, int baseIndex = 0, int overlayIndex = 1, [Sandbox.Range( 0, 1 )] float blend = 0.5f,
+    public static object BlendMaterials( string position, int baseIndex = 0, int overlayIndex = 1, [Sandbox.Range( 0, 1 )] float blend = 0.5f,
         float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.None, string to = "", string id = "" )
     {
-        var end = StrokeEnd( to );
+        var (at, end) = (Point( "position", position ), StrokeEnd( to ));
         var (terrain, session) = ForEdit( id );
         RequireFinite( "blend", blend );
         var b = PaintIndex( terrain, baseIndex.ToString() );
@@ -153,11 +154,11 @@ public static class TerrainMaterialTools
         var amount = (byte)Math.Clamp( (int)(blend * 255f), 0, 255 );
         var target = new CompactTerrainMaterial( b, o, amount );
 
-        var changed = EditControl( session, terrain, end is null ? "Terrain Blend" : "Terrain Blend Stroke", position, end, radius, falloff,
+        var changed = EditControl( session, terrain, end is null ? "Terrain Blend" : "Terrain Blend Stroke", at, end, radius, falloff,
             ( c, w ) => Mix( c, target, w ) );
 
         return new { Id = terrain.GameObject.Id, BaseIndex = b, OverlayIndex = o, Blend = amount / 255f, Falloff = falloff.ToString(),
-            StrokeLength = StrokeLength( position, end ), TexelsChanged = changed };
+            StrokeLength = StrokeLength( at, end ), TexelsChanged = changed };
     }
 
     /// <summary>
@@ -170,11 +171,12 @@ public static class TerrainMaterialTools
     /// <param name="enabled">True cuts a hole, false fills it.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_set_hole" )]
-    public static object SetHole( Vector3 position, float radius = 10f, bool enabled = true, string id = "" )
+    public static object SetHole( string position, float radius = 10f, bool enabled = true, string id = "" )
     {
+        var at = Point( "position", position );
         var (terrain, session) = ForEdit( id );
 
-        var changed = EditControl( session, terrain, enabled ? "Terrain Hole" : "Terrain Fill Hole", position, null, radius, TerrainTools.Falloff.None,
+        var changed = EditControl( session, terrain, enabled ? "Terrain Hole" : "Terrain Fill Hole", at, null, radius, TerrainTools.Falloff.None,
             ( c, _ ) => c with { IsHole = enabled } );
 
         return new { Id = terrain.GameObject.Id, Hole = enabled, TexelsChanged = changed };

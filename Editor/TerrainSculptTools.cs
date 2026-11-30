@@ -102,7 +102,8 @@ public static class TerrainSculptTools
     /// counts droplets for the whole heightmap, and a circle gets its box's share by area, so the same
     /// settings weather it as much; Droplets says how many ran, and for a circle Falloff and TexelsChanged are added.
     /// LowestHeight and HighestHeight are over the whole terrain. Runs on the editor thread - 50000
-    /// droplets on a 512 terrain takes about a second. The user can undo this.
+    /// droplets on a 512 terrain takes about a second; the cost grows with iterations, lifetime and the square
+    /// of erosionRadius, so near their maximums together it blocks the editor. The user can undo this.
     /// </summary>
     /// <param name="iterations">Number of droplets over the whole heightmap, up to 1000000. With a circle it is scaled by the padded box's share of the terrain; Droplets reports the count run.</param>
     /// <param name="erosionRate">How fast droplets pick up sediment, 0 to 1.</param>
@@ -240,7 +241,7 @@ public static class TerrainSculptTools
     /// Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or
     /// Plateau, or a Ridge or Valley line turned by angle. Crater, Ridge and Valley fade to zero over
     /// the outer fifth of the radius, so no shape ends in a wall at its edge. Add raises by the shape, Subtract lowers by it,
-    /// Set replaces heights with it. The user can undo this. Check with terrain_get_height_region.
+    /// Set replaces heights with it. The user can undo this. TexelsChanged counts texels whose height changed. Check with terrain_get_height_region.
     /// </summary>
     /// <param name="position">Centre of the stamp as 'x,y,z'.</param>
     /// <param name="shape">Landform to stamp.</param>
@@ -250,19 +251,20 @@ public static class TerrainSculptTools
     /// <param name="angle">Direction of a Ridge or Valley in degrees: 0 runs it along X, 90 along Y.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_stamp" )]
-    public static object Stamp( Vector3 position, StampShape shape = StampShape.Hill, StampMode mode = StampMode.Add, float height = 20f,
+    public static object Stamp( string position, StampShape shape = StampShape.Hill, StampMode mode = StampMode.Add, float height = 20f,
         float radius = 50f, float angle = 0f, string id = "" )
     {
+        var at = Point( "position", position );
         RequireFinite( "height and angle", height, angle );
         var (terrain, session) = ForEdit( id );
         var map = terrain.Storage.HeightMap;
-        var brush = BrushAt( terrain, position, radius );
+        var brush = BrushAt( terrain, at, radius );
         var r = (float)brush.Radius;
         var sigma = r / 3f;
         float cos = MathF.Cos( angle.DegreeToRadian() ), sin = MathF.Sin( angle.DegreeToRadian() );
 
         var changed = 0;
-        CommitHeights( session, terrain, $"Terrain Stamp {shape}", brush.Region, () => changed = brush.ForEach( ( i, dx, dy, t ) =>
+        CommitHeights( session, terrain, $"Terrain Stamp {shape}", brush.Region, () => brush.ForEach( ( i, dx, dy, t ) =>
         {
             var dist = t * r;
             var across = -dx * sin + dy * cos;
@@ -281,12 +283,16 @@ public static class TerrainSculptTools
             };
 
             var current = HeightOf( terrain, map[i] );
-            map[i] = RawOf( terrain, mode switch
+            var raw = RawOf( terrain, mode switch
             {
                 StampMode.Set => height * profile,
                 StampMode.Subtract => current - height * MathF.Abs( profile ),
                 _ => current + height * profile
             } );
+            if ( raw == map[i] ) return;
+
+            map[i] = raw;
+            changed++;
         } ) );
 
         return new { Id = terrain.GameObject.Id, Shape = shape.ToString(), Mode = mode.ToString(), TexelsChanged = changed };
@@ -303,20 +309,22 @@ public static class TerrainSculptTools
     /// <param name="boundsMin">Infinite mode only: box minimum corner as 'x,y,z'. Give with boundsMax.</param>
     /// <param name="boundsMax">Infinite mode only: box maximum corner as 'x,y,z'. Give with boundsMin.</param>
     [McpTool( "terrain_regenerate_clutter" )]
-    public static string RegenerateClutter( string id, Vector3? boundsMin = null, Vector3? boundsMax = null )
+    public static string RegenerateClutter( string id, string boundsMin = "", string boundsMax = "" )
     {
+        var lo = OptionalPoint( "boundsMin", boundsMin, "every tile" );
+        var hi = OptionalPoint( "boundsMax", boundsMax, "every tile" );
         var clutter = FindClutter( id );
         var name = clutter.GameObject.Name;
 
         if ( clutter.Clutter is null )
             throw new Exception( $"'{name}' has no clutter definition - set its Clutter property to a .clutter asset with set_component" );
 
-        if ( (boundsMin is null) != (boundsMax is null) )
+        if ( (lo is null) != (hi is null) )
             throw new Exception( "Give both boundsMin and boundsMax, or neither" );
 
         if ( !clutter.Infinite )
         {
-            if ( boundsMin is not null )
+            if ( lo is not null )
                 throw new Exception( $"'{name}' is in Volume mode, which always regenerates its whole Bounds - change Bounds with set_component, or call without a box" );
 
             clutter.Generate();
@@ -324,7 +332,7 @@ public static class TerrainSculptTools
             return $"Regenerating the clutter inside '{name}''s bounds - it fills in over the next frames";
         }
 
-        if ( boundsMin is { } min && boundsMax is { } max )
+        if ( lo is { } min && hi is { } max )
         {
             clutter.InvalidateTilesInBounds( new BBox( min, max ) );
             return $"Regenerating '{name}''s clutter tiles overlapping {min} to {max}";
