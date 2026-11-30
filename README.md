@@ -157,7 +157,7 @@ Each line: what changed, and how to get the 1.0 result.
 
 - `terrain_paint_material` and `terrain_blend_materials`: `falloff` defaults to `Smooth` (was `None`, a hard stair-stepped edge). Pass `falloff="None"`.
 - `terrain_set_height`: `falloff` defaults to `Smooth` (was `Linear`, a crease at the rim and a point at the centre). Pass `falloff="Linear"`.
-- `terrain_stamp` Hill fades to the ground over the outer fifth of its radius (was 1.1% of its height at the rim, a small step). No argument restores it; only that outer fifth differs, by at most 5.6% of the height.
+- `terrain_stamp` Hill fades to the ground over the outer fifth of its radius (was 1.1% of its height at the rim, a small step). No argument restores it; only that outer fifth differs, by at most 1.5% of the height.
 - `terrain_stamp` Plateau rounds both ends of its slope (was straight from 0.6 of the radius, a crease at each end). `terrain_set_height` mode `Raise` (for Subtract, `Lower`) with `hardness=0.6`, `falloff="Linear"` gives the old Add shape.
 - `terrain_stamp` mode `Set` moves heights toward `height` by the shape, so the rim keeps the ground (was heights set to the shape, the rim dropped to height 0). Over ground at height 0 the result is the same as before; for the old result elsewhere, first `terrain_set_height` mode `Set`, `height=0`, `falloff="None"` over the same circle.
 - `terrain_get_height` reads between the four texels round the position (was the texel under it, up to half a texel's climb off). Read `terrain_get_height_region`, which still gives texel values.
