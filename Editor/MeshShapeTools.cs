@@ -137,6 +137,71 @@ public static class MeshShapeTools
         return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
     }
 
+    /// <summary>
+    /// Create a game object with a MeshComponent from your own points and faces, for a shape the other mesh_create tools
+    /// don't make: a moulding, skirting or cornice profile, a sill, a hip roof, a ramp that narrows. Use a primitive when one
+    /// fits: it needs no points and states its own order. Vertices are local to the object, around position. Each face lists
+    /// vertex indices counter-clockwise seen from the side it faces, so on a closed shape every face winds counter-clockwise
+    /// seen from outside, as the block's do. Indices follow the order given: face i is faces[i], vertex i is vertices[i], and
+    /// edge 2k is the k-th distinct edge met walking the faces in order, each from corner j to j+1. Refused before anything
+    /// is made: an index out of range, a face with fewer than three or repeated corners, two vertices at one point, an edge
+    /// on more than two faces, and two faces running a shared edge the same way (one is wound backwards). A face the engine
+    /// can't join on is refused too, with nothing left behind. Returns what the other creates return, plus OpenEdges: edges
+    /// with a face on one side only, 0 for a closed shape. The user can undo this.
+    /// </summary>
+    /// <param name="vertices">Corner positions as 'x,y,z', local to the object.</param>
+    /// <param name="faces">Each face as a list of vertex indices, counter-clockwise seen from the side it faces, e.g. [[0,1,2,3],[3,2,5,4]].</param>
+    /// <param name="name">Name for the new object.</param>
+    /// <param name="position">World position of the object's origin, the local 0,0,0 of vertices, as 'x,y,z'.</param>
+    /// <param name="material">Material asset path for every face, from asset_search with type 'vmat'.</param>
+    /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position and angles stay in world space: the object keeps its world transform under the parent.</param>
+    /// <param name="angles">World rotation as 'pitch,yaw,roll'. Empty means no rotation. The texture axes turn with the object.</param>
+    /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
+    /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
+    /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
+    [McpTool( "mesh_create" )]
+    public static object CreateFromPoints( string[] vertices, int[][] faces, string name = "Mesh", string position = "", string material = DefaultMaterial,
+        string parent = "", string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
+    {
+        var points = (vertices ?? []).Select( ( v, i ) => McpHelpers.Point( $"vertices[{i}]", v ) ).ToArray();
+        foreach ( var p in points ) RequireFinite( "vertices", p.x, p.y, p.z );
+        if ( points.Length < 3 ) throw new Exception( $"Give at least three vertices, as 'x,y,z' - there are {points.Length}" );
+        if ( faces is not { Length: > 0 } ) throw new Exception( "Give at least one face, as a list of vertex indices" );
+
+        for ( var i = 0; i < points.Length; i++ )
+            for ( var j = i + 1; j < points.Length; j++ )
+                if ( (points[i] - points[j]).Length < 0.001f )
+                    throw new Exception( $"Vertices {i} and {j} are both at {points[i]} - give each point once and use its index in every face that meets there" );
+
+        for ( var f = 0; f < faces.Length; f++ )
+        {
+            var face = faces[f] ?? [];
+            if ( face.Length < 3 ) throw new Exception( $"Face {f} has {face.Length} corners - a face needs three or more" );
+            var outside = face.Where( i => i < 0 || i >= points.Length ).ToArray();
+            if ( outside.Length > 0 ) throw new Exception( $"Face {f} uses vertex {outside[0]}, but the vertices are 0 to {points.Length - 1}" );
+            if ( face.Distinct().Count() < face.Length ) throw new Exception( $"Face {f} ({string.Join( ",", face )}) uses a vertex twice - each corner once" );
+        }
+
+        // An edge is the same both ways round; two faces share it properly only when they run it in opposite directions
+        var runs = faces.SelectMany( ( face, f ) => face.Select( ( a, k ) => (From: a, To: face[(k + 1) % face.Length], Face: f) ) );
+        foreach ( var edge in runs.GroupBy( e => (Math.Min( e.From, e.To ), Math.Max( e.From, e.To )) ) )
+        {
+            var on = edge.ToArray();
+            if ( on.Length > 2 )
+                throw new Exception( $"The edge between vertices {edge.Key.Item1} and {edge.Key.Item2} is on faces {string.Join( ", ", on.Select( e => e.Face ) )} - an edge borders two faces at most" );
+            if ( on.Length == 2 && on[0].From == on[1].From )
+                throw new Exception( $"Faces {on[0].Face} and {on[1].Face} both run the edge from vertex {on[0].From} to {on[0].To} the same way, so one is wound backwards - list each face's corners counter-clockwise seen from outside" );
+        }
+
+        var made = Create( name, position, material, points, faces, parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) );
+        var go = made.GameObject;
+        return new { go.Id, go.Name, Parent = McpHelpers.ParentOf( go ), Position = go.WorldPosition, Mesh = Counts( made.Mesh ),
+            OpenEdges = Edges( made.Mesh ).Count( made.Mesh.IsEdgeOpen ) };
+    }
+
     static object FromPrimitive( PrimitiveBuilder builder, Vector3 size, string name, string position, string material, string parent, CreateOptions options )
     {
         var built = new PrimitiveBuilder.PolygonMesh();
