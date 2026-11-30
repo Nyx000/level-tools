@@ -279,6 +279,15 @@ public static class NavmeshTools
         var timer = Stopwatch.StartNew();
         var wasEnabled = navMesh.IsEnabled;
 
+        // Generate builds the tiles in the bounds it computes and leaves all others as they were. UnloadTiles clamps to
+        // the bounds known now, and tiles from earlier, larger ones only show up in a query
+        if ( wasEnabled )
+        {
+            navMesh.UnloadTiles( navMesh.Bounds );
+            while ( navMesh.GetRandomPoint() is { } stale )
+                navMesh.UnloadTile( stale );
+        }
+
         // Generate computes Bounds synchronously before its first await, so they are read here on the main thread
         var generating = navMesh.Generate( scene.PhysicsWorld );
         var bounds = navMesh.Bounds;
