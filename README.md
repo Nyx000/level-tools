@@ -1,6 +1,6 @@
 # Level Tools
 
-Level Tools is an s&box editor library that adds 70 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, the project's collision rules with the object tags they act on, and checks with the player's own body and movement. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
+Level Tools is an s&box editor library that adds 72 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, static flags and the scene compiler, the project's collision rules with the object tags they act on, and checks with the player's own body and movement. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
 
 ## Why not just `run_csharp`?
 
@@ -14,7 +14,7 @@ The editor's own MCP server already lets an agent run arbitrary C# with `run_csh
 
 1. In the s&box editor, open the **Library Manager**, find **Level Tools** and add it to your project.
 2. **Restart the editor.** (`install_package` does not install libraries.)
-3. Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `project` and `player` toolsets.
+3. Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `scenecompile`, `project` and `player` toolsets.
 
 Library tools are not listed in the MCP `tools/list`, so an agent reaches them through `search_tools`, `describe_toolset` and `call_tool`, as with any library's tools.
 
@@ -115,6 +115,13 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `trace_ray` | Trace a ray through the open scene's physics and report the first thing it hits, with tag, object and trigger filters. | read only |
 | `trace_sample_grid` | Sample ground height on an evenly spaced grid by tracing straight down - for finding flat spots to place things or reading the shape of the ground. | read only |
 | `trace_sphere_cast` | Sweep a sphere from one point to another and report the first thing it touches - checks whether something of that size fits along a path - with where it stopped and the point it touched. | read only |
+
+### Scene compile
+
+| Tool | What it does | Undo |
+|---|---|---|
+| `scenecompile_run` | Run the editor's Compile Scene on the saved scene, all stages or the named ones, and wait for it; `dryRun` reports whether it is current, what would run, and what is skipped with the engine's reason. | no (writes compiled files) |
+| `scenecompile_set_static` | Mark objects and everything under them as static, or clear it; whatever has to move is refused by name with everything under it. | yes |
 
 ### Project
 
