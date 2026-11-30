@@ -59,6 +59,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `mesh_bridge_edges` | Join two open edges with a new face, on one mesh or across two (the second is merged in, as the editor's bridge tool does). | yes |
 | `mesh_clip_faces` | Cut faces along a plane in the object's local space, splitting every face it crosses. | yes |
 | `mesh_connect_vertices` | Split a face by adding an edge between two of its vertices. | yes |
+| `mesh_create` | Create a game object with a MeshComponent from your own points and faces, for mouldings, sills and roofs no primitive makes; refuses bad indices, repeated points, faces wound against their neighbours and edges on more than two faces before anything is made, and reports open edges. | yes |
 | `mesh_create_arch` | Create a game object with a closed arch MeshComponent: a half-ellipse band of the given thickness standing on the xy plane, open underneath, running through along y. | yes |
 | `mesh_create_block` | Create a game object with a box-shaped MeshComponent centred on position, set up as the editor's block tool does (static, mesh collision, textures aligned to the grid), textures starting at the world origin so neighbours line up. Every `mesh_create_*` also takes `collision` (None for decoration) and `color`, and the descriptions of block, plane, wedge and cylinder give the face and edge order they make (arch and sphere: faces). | yes |
 | `mesh_create_cylinder` | Create a game object with a capped cylinder MeshComponent standing along z and centred on position. | yes |
