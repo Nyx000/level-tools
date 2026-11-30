@@ -120,6 +120,21 @@ internal static class TerrainEdit
         return texel.x < 0 || texel.y < 0 || texel.x >= res || texel.y >= res ? null : texel;
     }
 
+    /// <summary>
+    /// TexelAt with both edges included, for sampling edge to edge: a point on the far edge, or within 0.01 texel outside any
+    /// edge by float error, reads the border texel.
+    /// </summary>
+    internal static Vector2Int? TexelAtOrEdge( Terrain terrain, Vector3 world )
+    {
+        const double slack = 0.01;
+        var (x, y) = TexelPoint( terrain, world );
+        var last = terrain.Storage.Resolution - 1;
+        if ( Math.Min( x, y ) < -slack || Math.Max( x, y ) > last + 1 + slack ) return null;
+
+        var texel = Floor( (x, y) );
+        return new( Math.Clamp( texel.x, 0, last ), Math.Clamp( texel.y, 0, last ) );
+    }
+
     internal static Vector2Int RequireTexel( Terrain terrain, Vector3 world )
     {
         return TexelAt( terrain, world )

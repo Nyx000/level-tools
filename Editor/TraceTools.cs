@@ -73,8 +73,8 @@ public static class TraceTools
 
     /// <summary>
     /// Sweep a sphere from one point to another and report the first thing it touches - checks whether
-    /// something of that size fits along a path. Position is the sphere's centre where it stopped.
-    /// Filters as trace_ray.
+    /// something of that size fits along a path. Position is the sphere's centre where it stopped and Contact
+    /// the point it touched, left out when it StartedSolid. Filters as trace_ray.
     /// </summary>
     /// <param name="from">Sweep start (sphere centre) as 'x,y,z'.</param>
     /// <param name="to">Sweep end as 'x,y,z'.</param>
@@ -92,13 +92,14 @@ public static class TraceTools
         if ( radius <= 0 ) throw new Exception( "radius must be above 0 - use trace_ray for a zero-width trace" );
 
         var t = Filtered( ReadScene().Trace.Sphere( radius, a, b ), withAnyTags, withoutTags, ignoreId, triggers );
-        return Result( t.Run(), a );
+        return Result( t.UseHitPosition().Run(), a, true );
     }
 
     /// <summary>
     /// Sweep a box from one point to another and report the first thing it touches - checks whether a
-    /// footprint fits before placing something. Position is the box's centre where it stopped. Filters
-    /// as trace_ray.
+    /// footprint fits before placing something. Position is the box's centre where it stopped and Contact a
+    /// point it touched (any one of them where faces or edges meet flat), left out when it
+    /// StartedSolid. Filters as trace_ray.
     /// </summary>
     /// <param name="from">Sweep start (box centre) as 'x,y,z'.</param>
     /// <param name="to">Sweep end as 'x,y,z'.</param>
@@ -124,7 +125,7 @@ public static class TraceTools
             t = t.Rotated( r.ToRotation() );
         }
 
-        return Result( Filtered( t, withAnyTags, withoutTags, ignoreId, triggers ).Run(), a );
+        return Result( Filtered( t, withAnyTags, withoutTags, ignoreId, triggers ).UseHitPosition().Run(), a, true );
     }
 
     /// <summary>
@@ -221,22 +222,41 @@ public static class TraceTools
         };
     }
 
-    static object Result( SceneTraceResult r, Vector3 from )
+    static object Result( SceneTraceResult r, Vector3 from, bool cast = false )
     {
         if ( !r.Hit ) return new { Hit = false, Position = r.EndPosition };
 
-        return new
+        return new HitResult
         {
-            Hit = true,
             Position = r.EndPosition,
-            r.Normal,
+            // Inside something the engine's hit position isn't on a surface
+            Contact = cast && !r.StartedSolid ? r.HitPosition : null,
+            Normal = r.Normal,
             Distance = from.Distance( r.EndPosition ),
             GameObjectId = r.GameObject?.Id,
             Name = r.GameObject?.Name,
             Tags = r.GameObject?.Tags.TryGetAll( true ).ToArray(),
             Surface = r.Surface?.ResourceName,
-            r.StartedSolid,
+            StartedSolid = r.StartedSolid,
         };
+    }
+
+    class HitResult
+    {
+        public bool Hit => true;
+        public Vector3 Position { get; init; }
+
+        // A ray's is its Position, so only casts carry it
+        [JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingNull )]
+        public Vector3? Contact { get; init; }
+
+        public Vector3 Normal { get; init; }
+        public float Distance { get; init; }
+        public Guid? GameObjectId { get; init; }
+        public string Name { get; init; }
+        public string[] Tags { get; init; }
+        public string Surface { get; init; }
+        public bool StartedSolid { get; init; }
     }
 
     static Vector3 RequireVector( string name, string text )
