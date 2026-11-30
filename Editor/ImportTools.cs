@@ -43,10 +43,11 @@ public static class ImportTools
     /// <param name="translucency">Opacity, image or number: 1 is opaque. Empty is an opaque material.</param>
     /// <param name="tint">'r,g,b' from 0 to 1 as a colour picker shows them (sRGB), multiplied into the colour image. Empty is white.</param>
     /// <param name="uvScale">Texture repeats per UV unit.</param>
+    /// <param name="twoSided">Draw the faces from behind too, for single layers such as cloth, paper and leaves.</param>
     /// <param name="overwrite">Replace the file if it exists.</param>
     [McpTool( "import_material" )]
     public static async Task<object> ImportMaterial( string path, string color = "", string normal = "", string roughness = "", string metalness = "",
-        string emission = "", float emissionStrength = 1, string translucency = "", string tint = "", float uvScale = 1, bool overwrite = false )
+        string emission = "", float emissionStrength = 1, string translucency = "", string tint = "", float uvScale = 1, bool twoSided = false, bool overwrite = false )
     {
         var full = NewFile( path, "materials/crate.vmat", overwrite );
         var rgb = OptionalPoint( "tint", tint, "white" ) ?? Vector3.One;
@@ -65,6 +66,8 @@ public static class ImportTools
         var flat = Numbers( rgb.x, rgb.y, rgb.z );
         var lines = new List<string> { "shader \"shaders/complex.shader\"", "F_SPECULAR 1" };
         void Set( string key, string value ) => lines.Add( $"{key} \"{value}\"" );
+
+        if ( twoSided ) lines.Add( "F_RENDER_BACKFACES 1" );
 
         var translucent = !string.IsNullOrWhiteSpace( translucency );
         var image = Image( "color", color, translucent );
