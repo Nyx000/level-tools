@@ -357,7 +357,7 @@ public static class MeshEdgeTools
     /// Move vertices to new positions in the object's local space; the faces using them follow. Give vertex and
     /// position for one, or vertices and positions for several in one undo step. One returns its previous and new
     /// position; several return only how many moved. Warning names the faces left out of one plane by more than 0.5
-    /// units, null when none. The user can undo this.
+    /// units, and is left out when there are none. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertex">One vertex's index from mesh_get_info.</param>
@@ -401,9 +401,12 @@ public static class MeshEdgeTools
         var warning = bent.Length == 0 ? null
             : $"{(bent.Length == 1 ? "Face" : "Faces")} {string.Join( ", ", bent.Select( x => x.Index ) )} {(bent.Length == 1 ? "is" : "are")} no longer flat (up to {bent.Max( x => x.Off ):0.#} units out of plane): each renders and collides as triangles with a crease - move the other corners too, or split it with mesh_connect_vertices";
 
-        return one
-            ? new { Id = component.GameObject.Id, Vertex = vertex, Previous = previous[0], Position = to[0], Warning = warning }
-            : new { Id = component.GameObject.Id, Vertices = handles.Length, Warning = warning };
+        var result = one
+            ? new Dictionary<string, object> { ["Id"] = component.GameObject.Id, ["Vertex"] = vertex, ["Previous"] = previous[0], ["Position"] = to[0] }
+            : new Dictionary<string, object> { ["Id"] = component.GameObject.Id, ["Vertices"] = handles.Length };
+        if ( warning is not null )
+            result["Warning"] = warning;
+        return result;
     }
 
     static IEnumerable<FaceHandle> FacesAt( PolygonMesh mesh, VertexHandle vertex ) =>
