@@ -28,10 +28,11 @@ public static class PlayerTools
     /// <summary>
     /// Whether the player's body fits at a spot, or all along a straight line, by the project's collision rules for
     /// the player's tags. Works in the editor without play mode. The body is a box Width across. Flat ground only: a
-    /// slope or a flight of stairs reads as blocked - player_drive uses the engine's own movement. Blocked by a step
-    /// no taller than StepHeight, it goes on at the height of its top; StepUp is that height (0 for none), and only one
-    /// is taken. StoppedAt is where the feet stopped and By what stopped them. Body has the player's numbers: Width is
-    /// BodyRadius, not twice it, and GroundAngle the steepest walkable slope in degrees. Without from only Body is returned.
+    /// slope or a flight of stairs rising more than StepHeight reads as blocked - player_drive uses the engine's own
+    /// movement. Blocked by a step, it climbs, over a rounded edge or low steps too, until it is StepHeight above from;
+    /// StepUp is how far it climbed (0 for not at all), and it doesn't come down again. StoppedAt is where the feet stopped and By what
+    /// stopped them. Body has the player's numbers: Width is BodyRadius, not twice it, and GroundAngle the steepest
+    /// walkable slope in degrees. Without from only Body is returned.
     /// </summary>
     /// <param name="from">Where the feet start as 'x,y,z', on the ground. Empty returns only Body.</param>
     /// <param name="to">Where the feet end as 'x,y,z'. Empty checks standing at from.</param>
@@ -56,10 +57,10 @@ public static class PlayerTools
 
         var hit = Sweep( scene, player, start, end, ducked );
         var rise = 0f;
-        if ( hit.Hit && !hit.StartedSolid && StepUp( scene, player, hit.EndPosition, end, ducked ) is { } step )
+        while ( hit.Hit && !hit.StartedSolid && StepUp( scene, player, hit.EndPosition, end, ducked, rise ) is { } step )
         {
-            rise = step;
-            hit = Sweep( scene, player, hit.EndPosition + Vector3.Up * rise, end + Vector3.Up * rise, ducked );
+            rise += step;
+            hit = Sweep( scene, player, hit.EndPosition + Vector3.Up * step, end + Vector3.Up * rise, ducked );
         }
 
         return new
@@ -407,25 +408,32 @@ public static class PlayerTools
             .Run();
     }
 
-    // As PlayerController.TryStep: lift, just past the riser, set down. The rise, or null when there is no step to take
-    static float? StepUp( Scene scene, PlayerController player, Vector3 at, Vector3 to, bool ducked )
+    // As PlayerController.TryStep: lift, just past the riser, set down. The rise, or null when there is no step to take.
+    // The controller may step again from each height it reaches; here all of climbed counts towards one StepHeight
+    static float? StepUp( Scene scene, PlayerController player, Vector3 at, Vector3 to, bool ducked, float climbed )
     {
         var ahead = (to - at).WithZ( 0 );
         var walk = Walk( player );
-        var step = walk.StepUpHeight * Scale( player );
+        var step = walk.StepUpHeight * Scale( player ) - climbed;
         if ( step <= 0 || ahead.IsNearZeroLength ) return null;
 
         var up = Sweep( scene, player, at, at + Vector3.Up * (step + StepClearance), ducked );
         if ( up.StartedSolid ) return null;
 
-        var over = Sweep( scene, player, up.EndPosition, up.EndPosition + ahead.Normal * StepClearance, ducked );
-        if ( over.Hit ) return null;
+        // Its reach is a tick's walk on, past the steep part of a rounded edge; the short one is for a tread narrower than that
+        foreach ( var reach in new[] { StepClearance + player.WalkSpeed / ProjectSettings.Physics.FixedUpdateFrequency, StepClearance } )
+        {
+            var over = Sweep( scene, player, up.EndPosition, up.EndPosition + ahead.Normal * reach, ducked );
+            if ( over.Hit ) continue;
 
-        var down = Sweep( scene, player, over.EndPosition, over.EndPosition.WithZ( at.z - FeetLift ), ducked );
-        if ( !down.Hit || down.StartedSolid || Vector3.GetAngle( down.Normal, Vector3.Up ) > walk.GroundAngle ) return null;
+            var down = Sweep( scene, player, over.EndPosition, over.EndPosition.WithZ( at.z - FeetLift ), ducked );
+            if ( !down.Hit || down.StartedSolid || Vector3.GetAngle( down.Normal, Vector3.Up ) > walk.GroundAngle ) continue;
 
-        var rise = down.HitPosition.z - at.z;
-        return rise > StepTolerance && rise <= step + StepTolerance ? rise : null;
+            var rise = down.HitPosition.z - at.z;
+            if ( rise > StepTolerance && rise <= step + StepTolerance ) return rise;
+        }
+
+        return null;
     }
 
     static object Body( PlayerController player )
