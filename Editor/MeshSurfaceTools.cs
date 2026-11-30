@@ -13,13 +13,15 @@ public static class MeshSurfaceTools
 {
     /// <summary>
     /// Paint faces with a material, recomputing their texture coordinates as the editor's material tool
-    /// does. The user can undo this.
+    /// does. along lays the grain along one of the object's axes in the same step, as mesh_set_texture_params does,
+    /// for a board, beam or post given a wood. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="material">Material asset path, from asset_search with type 'vmat'.</param>
     /// <param name="faces">Face indices from mesh_get_info. Empty paints every face.</param>
+    /// <param name="along">Axis of the object the texture's U follows on the faces painted, keeping their offset and scale; faces looking along it keep their own axes. Default changes no axes.</param>
     [McpTool( "mesh_set_face_material" )]
-    public static object SetFaceMaterial( string id, string material, int[] faces = null )
+    public static object SetFaceMaterial( string id, string material, int[] faces = null, TextureAlong along = TextureAlong.Default )
     {
         var (component, session) = ForEdit( id );
         var handles = FacesOrAll( component.Mesh, faces );
@@ -28,6 +30,14 @@ public static class MeshSurfaceTools
         Edit( session, component, "Apply Material", mesh =>
         {
             mesh.AssignMaterialToFaces( handles, mat );
+            foreach ( var face in handles )
+            {
+                if ( along == TextureAlong.Default || AxesAlong( mesh, face, along ) is not { } axes )
+                    continue;
+                mesh.GetFaceTextureParameters( face, out var u, out var v, out var scale );
+                mesh.SetFaceTextureParameters( face, new Vector4( axes.U, u.w ), new Vector4( axes.V, v.w ), scale );
+            }
+
             return 0;
         } );
 
@@ -118,7 +128,8 @@ public static class MeshSurfaceTools
     /// paint tool writes in Blend mode for materials that blend several layers. r blends in the second layer,
     /// g the third, b the fourth; a is never read. A Warning names the painted faces' materials that have no
     /// layers to blend or don't read a non-zero weight, and the weights are still written. No Warning is not a
-    /// guarantee: the layers can look alike. The user can undo this.
+    /// guarantee: the layers can look alike. Weights blend from vertex to vertex along the edges, so a large face blends
+    /// corner to corner: slice it first (mesh_quad_slice_faces) where the blend should run. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertices">Vertex indices from mesh_get_info.</param>

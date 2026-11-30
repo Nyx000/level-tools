@@ -15,7 +15,7 @@ internal readonly record struct MeshCounts( int Faces, int Vertices, int Edges )
 public enum TextureAlong { Default, X, Y, Z }
 
 internal readonly record struct CreateOptions( string Angles, float TextureScale, TextureAlong Along, float Smoothing,
-    MeshComponent.CollisionType Collision, string Color );
+    MeshComponent.CollisionType Collision, string Color, string Offset );
 
 internal static class MeshEdit
 {
@@ -121,6 +121,8 @@ internal static class MeshEdit
         if ( options.TextureScale <= 0 )
             throw new Exception( $"textureScale {options.TextureScale} must be above 0 - the editor's default is 0.25" );
         RequireSmoothing( options.Smoothing );
+        var offset = OptionalVector<Vector2>( "textureOffset", options.Offset, "0,0" ) ?? default;
+        RequireFinite( "textureOffset", offset.x, offset.y );
         var tint = string.IsNullOrWhiteSpace( options.Color ) ? Color.White : ColorOf( options.Color );
         // a number binds to the enum unchecked, and one with no shape behind it would be a mesh that reports collision and has none
         if ( !Enum.IsDefined( options.Collision ) )
@@ -150,7 +152,7 @@ internal static class MeshEdit
         // The mesh has to know its place before its textures are laid out, or each would start at its own centre
         mesh.SetTransform( go.WorldTransform );
         foreach ( var face in mesh.FaceHandles )
-            SetTextureAxes( mesh, face, options.Along, options.TextureScale );
+            SetTextureAxes( mesh, face, options.Along, options.TextureScale, offset );
 
         var component = go.Components.Create<MeshComponent>( false );
         component.Mesh = mesh;
@@ -165,11 +167,17 @@ internal static class MeshEdit
     internal static Color ColorOf( string text ) =>
         Color.Parse( text ) ?? throw new Exception( $"'{text}' isn't a colour - give 'r,g,b,a' as 0-1 floats, '#rrggbb' or a name" );
 
-    internal static object Created( MeshComponent component )
+    // A dictionary, so a create can add what only it knows
+    internal static Dictionary<string, object> Created( MeshComponent component )
     {
-        return new { Id = component.GameObject.Id, Name = component.GameObject.Name, Parent = ParentOf( component.GameObject ), Position = component.WorldPosition,
-            Mesh = Counts( component.Mesh ) };
+        var go = component.GameObject;
+        return new() { ["Id"] = go.Id, ["Name"] = go.Name, ["Parent"] = ParentOf( go ), ["Position"] = component.WorldPosition, ["Mesh"] = Counts( component.Mesh ) };
     }
+
+    /// <summary>Most indices a result lists, beside a ...Total with the full count, so a large edit's reply stays short.</summary>
+    internal const int MostListed = 64;
+
+    internal static int[] Capped( int[] all ) => all.Take( MostListed ).ToArray();
 
     internal static void RequireSmoothing( float angle )
     {
@@ -229,10 +237,10 @@ internal static class MeshEdit
         return (mesh.Transform.Rotation * u, mesh.Transform.Rotation * v);
     }
 
-    static void SetTextureAxes( PolygonMesh mesh, FaceHandle face, TextureAlong along, Vector2 scale )
+    static void SetTextureAxes( PolygonMesh mesh, FaceHandle face, TextureAlong along, Vector2 scale, Vector2 offset = default )
     {
         var (u, v) = TextureAxes( mesh, face, along );
-        mesh.SetFaceTextureParameters( face, new Vector4( u, 0 ), new Vector4( v, 0 ), scale );
+        mesh.SetFaceTextureParameters( face, new Vector4( u, offset.x ), new Vector4( v, offset.y ), scale );
     }
 
     static TextureAlong AlongOf( PolygonMesh mesh, FaceHandle face )
