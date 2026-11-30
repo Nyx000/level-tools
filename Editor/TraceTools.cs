@@ -53,7 +53,8 @@ public static class TraceTools
     /// <summary>
     /// Trace a ray through the open scene's physics and report the first thing it hits, with tag,
     /// object and trigger filters. Works in the editor without play mode. On a miss only Hit and
-    /// Position (the ray's end) are returned.
+    /// Position (the ray's end) are returned. Traces see colliders only, as every trace tool here: a model with no
+    /// collision is passed through (run_csharp Model.Trace reaches its triangles).
     /// </summary>
     /// <param name="from">Ray start as 'x,y,z'.</param>
     /// <param name="to">Ray end as 'x,y,z'.</param>
@@ -99,7 +100,8 @@ public static class TraceTools
     /// Sweep a box from one point to another and report the first thing it touches - checks whether a
     /// footprint fits before placing something. Position is the box's centre where it stopped and Contact a
     /// point it touched (any one of them where faces or edges meet flat), left out when it
-    /// StartedSolid. Filters as trace_ray.
+    /// StartedSolid. On terrain a box can report StartedSolid though it starts clear of the ground (engine): start it
+    /// higher, or use trace_sphere_cast. Filters as trace_ray.
     /// </summary>
     /// <param name="from">Sweep start (box centre) as 'x,y,z'.</param>
     /// <param name="to">Sweep end as 'x,y,z'.</param>
@@ -164,7 +166,8 @@ public static class TraceTools
     /// Sample ground height on an evenly spaced grid by tracing straight down - for finding flat spots
     /// to place things or reading the shape of the ground. Grid points run edge to edge across size.
     /// Heights and Slopes are row-major (rows along y, columns along x); null marks a miss. Slope is the
-    /// angle in degrees between the surface normal and straight up. Filters as trace_ray.
+    /// angle in degrees between the surface normal and straight up. With ids, Ids gives the game object hit at each
+    /// point, null on a miss: where one object meets another, or a gap. Filters as trace_ray.
     /// </summary>
     /// <param name="center">Grid centre as 'x,y,z'; rays run from z + height down to z - height.</param>
     /// <param name="size">Grid extent as 'x,y' in units; each above 0.</param>
@@ -175,15 +178,17 @@ public static class TraceTools
     /// <param name="withoutTags">Never hit objects carrying any of these tags.</param>
     /// <param name="ignoreId">Game object id whose whole hierarchy the rays pass through.</param>
     /// <param name="triggers">Ignore (default), Include or Only trigger colliders.</param>
+    /// <param name="ids">Also return Ids, the game object hit at each point.</param>
     [McpTool.ReadOnly( "trace_sample_grid" )]
     public static object SampleGrid( string center, string size, int columns = 16, int rows = 16, float height = 10000f,
-        string[] withAnyTags = null, string[] withoutTags = null, string ignoreId = "", TriggerMode triggers = TriggerMode.Ignore )
+        string[] withAnyTags = null, string[] withoutTags = null, string ignoreId = "", TriggerMode triggers = TriggerMode.Ignore, bool ids = false )
     {
         var points = GridPoints( Point( "center", center ), Vector<Vector2>( "size", size ), columns, rows, height );
 
         var scene = ReadScene();
         var heights = new float?[points.Length];
         var slopes = new float?[points.Length];
+        var hitIds = new Guid?[points.Length];
 
         for ( var i = 0; i < points.Length; i++ )
         {
@@ -192,20 +197,24 @@ public static class TraceTools
 
             heights[i] = r.EndPosition.z;
             slopes[i] = Vector3.GetAngle( r.Normal, Vector3.Up );
+            hitIds[i] = r.GameObject?.Id;
         }
 
         var hits = heights.Where( h => h.HasValue ).Select( h => h.Value ).ToList();
 
-        return new
+        var result = new Dictionary<string, object>
         {
-            Columns = columns,
-            Rows = rows,
-            Misses = heights.Length - hits.Count,
-            MinZ = hits.Count > 0 ? hits.Min() : (float?)null,
-            MaxZ = hits.Count > 0 ? hits.Max() : (float?)null,
-            Heights = heights,
-            Slopes = slopes,
+            ["Columns"] = columns,
+            ["Rows"] = rows,
+            ["Misses"] = heights.Length - hits.Count,
+            ["MinZ"] = hits.Count > 0 ? hits.Min() : null,
+            ["MaxZ"] = hits.Count > 0 ? hits.Max() : null,
+            ["Heights"] = heights,
+            ["Slopes"] = slopes,
         };
+        if ( ids ) result["Ids"] = hitIds;
+
+        return result;
     }
 
     static SceneTrace Filtered( SceneTrace t, string[] withAnyTags, string[] withoutTags, string ignoreId, TriggerMode triggers )

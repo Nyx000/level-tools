@@ -31,7 +31,10 @@ public static class ImportTools
     /// already be under Assets; a normal, roughness or translucency image needs both sides a power of two, and so does
     /// the colour image of a translucent material. Roughness, metalness, emission and translucency each take an image or a number from 0 to
     /// 1. Compiled false comes with the compiler's reason in Error, and the written file stays. Waits up to 60 seconds
-    /// for the editor's own content build, then says so. The user cannot undo this: it writes a project file.
+    /// for the editor's own content build, then says so, and once compiled until its colour texture loads, so the next
+    /// call can use it (a Warning if it hasn't in 10 s). A cut-out (alpha test) instead of a blend: leave translucency
+    /// empty and give settings 'F_ALPHA_TEST=1' and 'TextureTranslucency=' the image. The user cannot undo this: it
+    /// writes a project file.
     /// </summary>
     /// <param name="path">The material, relative to Assets, e.g. 'materials/crate.vmat'. Missing folders are created.</param>
     /// <param name="color">Colour image. Empty uses the tint alone.</param>
@@ -47,13 +50,19 @@ public static class ImportTools
     /// <param name="shader">Shader to write for, e.g. 'shaders/glass.shader'. Empty is 'shaders/complex.shader'. With another shader what you leave empty keeps that shader's own default, and an input it doesn't have is refused.</param>
     /// <param name="settings">What else the shader offers, each 'NAME=value': a feature ('F_OVERLAY_LAYER=1'), one to four numbers ('g_flBlurAmount=0.6') or an image or number for a texture input ('TextureColorB=materials/frost_color.png'). A wrong name is refused with the shader's list.</param>
     /// <param name="overwrite">Replace the file if it exists.</param>
+    /// <param name="worldSize">'w,h' in whole units: one repeat of the image covers that much at the mesh tools' default textureScale of 0.25, as the engine's own materials do. Empty sizes it by the image, 4 pixels a unit.</param>
     [McpTool( "import_material" )]
     public static async Task<object> ImportMaterial( string path, string color = "", string normal = "", string roughness = "", string metalness = "",
         string emission = "", float emissionStrength = 1, string translucency = "", string tint = "", float uvScale = 1, bool twoSided = false,
-        string shader = "", string[] settings = null, bool overwrite = false )
+        string shader = "", string[] settings = null, bool overwrite = false, string worldSize = "" )
     {
         var full = NewFile( path, "materials/crate.vmat", overwrite );
         var rgb = OptionalPoint( "tint", tint, "white" ) ?? Vector3.One;
+        var mapping = OptionalVector<Vector2>( "worldSize", worldSize, "the image's own size" );
+
+        // The engine reads the world mapping as whole numbers
+        if ( mapping is { } m && !(m.x is >= 1 and <= 1_000_000 && m.y is >= 1 and <= 1_000_000 && m.x == MathF.Floor( m.x ) && m.y == MathF.Floor( m.y )) )
+            throw new Exception( $"worldSize '{worldSize}' needs two whole numbers of units, 1 or more, e.g. '64,64'" );
 
         RequireAbove0( "uvScale", uvScale );
         RequireAbove0( "emissionStrength", emissionStrength );
@@ -108,8 +117,30 @@ public static class ImportTools
         foreach ( var entry in settings ?? [] )
             sheet.Take( entry );
 
+        if ( mapping is { } size )
+            sheet.Attributes = Invariant( $"\tSystemAttributes\n\t{{\n\t\tWorldMappingWidth \"{size.x:0}\"\n\t\tWorldMappingHeight \"{size.y:0}\"\n\t}}\n" );
+
         var (asset, error) = await Compile( full, sheet.Text );
-        return new { Path = AssetsRelative( full ), sheet.Shader, Compiled = asset is not null, Error = error };
+        var result = new Dictionary<string, object> { ["Path"] = AssetsRelative( full ), ["Shader"] = sheet.Shader, ["Compiled"] = asset is not null, ["Error"] = error };
+
+        if ( asset is not null && sheet.Has( "TextureColor" ) && !await ColorLoaded( asset.Path ) )
+            result["Warning"] = $"Compiled, but its colour texture hadn't loaded after {TextureWaitSeconds} s - wait a moment before reading or using it";
+
+        return result;
+    }
+
+    const int TextureWaitSeconds = 10;
+
+    // Right after a compile the loaded material can have no colour texture for a few frames
+    static async Task<bool> ColorLoaded( string path )
+    {
+        for ( RealTimeSince waited = 0; waited < TextureWaitSeconds; await Task.Delay( 20 ) )
+        {
+            if ( Material.Load( path )?.GetTexture( "g_tColor" ) is not null )
+                return true;
+        }
+
+        return false;
     }
 
     const string ComplexShader = "shaders/complex.shader";
@@ -122,6 +153,9 @@ public static class ImportTools
         readonly Dictionary<string, Sandbox.Shader.ComboDescription> _features = [];
         readonly Dictionary<string, Sandbox.Shader.VariableDescription> _inputs = [];
         readonly Dictionary<string, string> _lines = [];
+
+        // Written inside the layer, after the inputs
+        public string Attributes { get; set; } = "";
 
         public Sheet( string shader )
         {
@@ -179,7 +213,7 @@ public static class ImportTools
 
         string Offers => $"It takes {string.Join( ", ", _features.Keys.Concat( _inputs.Keys ).Order() )}";
 
-        public string Text => $"Layer0\n{{\n\tshader \"{Shader}\"\n\t{string.Join( "\n\t", _lines.Select( x => x.Key.StartsWith( "F_" ) ? $"{x.Key} {x.Value}" : $"{x.Key} \"{x.Value}\"" ) )}\n}}\n";
+        public string Text => $"Layer0\n{{\n\tshader \"{Shader}\"\n\t{string.Join( "\n\t", _lines.Select( x => x.Key.StartsWith( "F_" ) ? $"{x.Key} {x.Value}" : $"{x.Key} \"{x.Value}\"" ) )}\n{Attributes}}}\n";
     }
 
     /// <summary>

@@ -93,7 +93,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `navmesh_create_link` | Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder between two points near the navmesh; warns about an end that won't connect to it. | yes |
 | `navmesh_generate` | Build the active scene's whole navmesh from its static and keyframed colliders and wait for it to finish. | no |
 | `navmesh_generate_tile` | Queue navmesh tiles for rebuilding over the next frames - the tile at a position, or every tile overlapping a box. | no |
-| `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included. | read only |
+| `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included; lists the agents, and the links with their type and ends. | read only |
 | `navmesh_query_path` | Find a path across the active scene's navmesh between two points, as an agent would walk it. | read only |
 | `navmesh_sample_grid` | Where the active scene's navmesh is, sampled on an evenly spaced grid: the navmesh's height at each point, or null where there is none. | read only |
 | `navmesh_set_agent` | Set the agent the active scene's navmesh is built for: height, radius, step, slope, and the drops and jumps of generated links; returns them before and after. Needs `navmesh_generate` to take effect. | yes |
@@ -106,7 +106,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 |---|---|---|
 | `prefab_apply` | Write an instance's overrides back into its prefab file, so every instance picks them up. | no (writes the prefab file) |
 | `prefab_break` | Unlink a prefab instance so it becomes ordinary game objects; prefabs nested inside it stay linked. | yes |
-| `prefab_create` | Save a game object and its children as a new prefab file, and turn the object into an instance of it. | scene yes, file no |
+| `prefab_create` | Save a game object and its children as a new prefab file with its .meta, and turn the object into an instance of it; returns once the prefab can be placed. Overwrites only when no instance would be left unlinked. | scene yes, file no |
 | `prefab_get_instances` | List the prefab instances in the open scene - outermost instances only, so a prefab nested inside another instance is not counted. | read only |
 | `prefab_get_overrides` | Show how a prefab instance differs from its prefab: the properties overridden on each object and component, and the objects and components added to the instance. | read only |
 | `prefab_revert` | Throw away an instance's overrides on this object and everything under it, so it matches its prefab again. | yes |
@@ -115,10 +115,10 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `trace_box_cast` | Sweep a box from one point to another and report the first thing it touches - checks whether a footprint fits before placing something - with where it stopped and a point it touched. | read only |
+| `trace_box_cast` | Sweep a box from one point to another and report the first thing it touches - checks whether a footprint fits before placing something - with where it stopped and a point it touched. On terrain it can start solid (engine). | read only |
 | `trace_multi_ray` | Trace up to 256 rays with the same filters in one call; Results keep the input order. | read only |
-| `trace_ray` | Trace a ray through the open scene's physics and report the first thing it hits, with tag, object and trigger filters. | read only |
-| `trace_sample_grid` | Sample ground height on an evenly spaced grid by tracing straight down - for finding flat spots to place things or reading the shape of the ground. | read only |
+| `trace_ray` | Trace a ray through the open scene's physics and report the first thing it hits, with tag, object and trigger filters. Traces see colliders only. | read only |
+| `trace_sample_grid` | Sample ground height on an evenly spaced grid by tracing straight down - for finding flat spots to place things or reading the shape of the ground; optionally the object hit at each point. | read only |
 | `trace_sphere_cast` | Sweep a sphere from one point to another and report the first thing it touches - checks whether something of that size fits along a path - with where it stopped and the point it touched. | read only |
 
 ### Scene compile
@@ -148,7 +148,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `import_material` | Write and compile a material from images or numbers: colour, normal, roughness, metalness, emission, translucency, tint, texture scale and two-sided drawing. For any shader, with its own features and inputs set by name (glass, blends, yours). | no (writes the material file) |
+| `import_material` | Write and compile a material from images or numbers: colour, normal, roughness, metalness, emission, translucency or cut-out, tint, texture scale, world size and two-sided drawing. For any shader, with its own features and inputs set by name (glass, blends, yours). Returns once its textures load. | no (writes the material file) |
 | `import_model` | Write and compile a model from an FBX, OBJ or DMX file, with scale, hull or mesh collision, materials and LODs, and read back its size, triangles and unmapped materials. | no (writes the model file) |
 
 ## Licence
