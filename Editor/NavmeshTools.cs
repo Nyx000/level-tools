@@ -17,6 +17,7 @@ public static class NavmeshTools
 {
     // Each search runs on the editor thread, and height alone would set how many there are
     const int MaxGridSearches = 65536;
+    const int MaxStaleTiles = 65536;
 
     /// <summary>
     /// Add a NavMeshAgent - to an existing game object when id is given, otherwise to a new one. Unset
@@ -278,6 +279,15 @@ public static class NavmeshTools
 
         var timer = Stopwatch.StartNew();
         var wasEnabled = navMesh.IsEnabled;
+
+        // Generate builds the tiles in the bounds it computes and leaves all others as they were. UnloadTiles clamps to
+        // the bounds known now, and tiles from earlier, larger ones only show up in a query
+        if ( wasEnabled )
+        {
+            navMesh.UnloadTiles( navMesh.Bounds );
+            for ( var i = 0; i < MaxStaleTiles && navMesh.GetRandomPoint() is { } stale; i++ )
+                navMesh.UnloadTile( stale );
+        }
 
         // Generate computes Bounds synchronously before its first await, so they are read here on the main thread
         var generating = navMesh.Generate( scene.PhysicsWorld );
