@@ -146,12 +146,12 @@ public static class MeshFaceTools
     /// <summary>
     /// Give faces thickness: copies them amount units back along their normals and joins the copy to the
     /// original with side faces - a plane becomes a slab. Every edge on the outline of the faces must be
-    /// open, as on a plane or around a hole. New faces take texture scale and axes from the originals. The user can undo this. Returns the thickened faces' indices,
-    /// which are the ones given.
+    /// open, as on a plane or around a hole. The solid faces outward. New faces take texture scale and axes from the originals. The user can undo this. Returns the
+    /// indices of its front faces: with a positive amount the ones given, with a negative one new ones.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="faces">Face indices from mesh_get_info.</param>
-    /// <param name="amount">Thickness in units. Negative thickens toward the front.</param>
+    /// <param name="amount">Thickness in units. Negative thickens toward the front: the faces given stay in place as the back, turned around under new indices.</param>
     [McpTool( "mesh_thicken_faces" )]
     public static object ThickenFaces( string id, int[] faces, float amount )
     {
@@ -170,16 +170,49 @@ public static class MeshFaceTools
 
         var (ok, added) = Edit( session, component, "Thicken Faces", mesh =>
         {
-            var before = mesh.FaceHandles.ToHashSet();
-            var thickened = mesh.ThickenFaces( handles, amount, out var outFaces );
-            CarryTexture( mesh, mesh.FaceHandles.Where( f => !before.Contains( f ) ).ToArray() );
-            mesh.ComputeFaceTextureCoordinatesFromParameters();
+            if ( amount < 0 )
+                return ThickenForward( mesh, handles, -amount );
+
+            var (thickened, outFaces, _) = Thicken( mesh, handles, amount );
             return (thickened, outFaces);
         }, r => r.Item1 );
         if ( !ok )
             throw Refused( "thicken those faces" );
 
         return new { Id = component.GameObject.Id, Faces = Indices( added ), Mesh = Counts( component.Mesh ) };
+    }
+
+    static (bool Ok, List<FaceHandle> Faces, FaceHandle[] New) Thicken( PolygonMesh mesh, IReadOnlyList<FaceHandle> faces, float amount )
+    {
+        var before = mesh.FaceHandles.ToHashSet();
+        var ok = mesh.ThickenFaces( faces, amount, out var outFaces );
+        var added = mesh.FaceHandles.Where( f => !before.Contains( f ) ).ToArray();
+        CarryTexture( mesh, added );
+        mesh.ComputeFaceTextureCoordinatesFromParameters();
+        return (ok, outFaces, added);
+    }
+
+    // The engine takes a negative amount but leaves the solid inside out, and can only flip a whole mesh: so the faces
+    // are turned around in a mesh of their own, thickened backward there and put back
+    static (bool, List<FaceHandle>) ThickenForward( PolygonMesh mesh, FaceHandle[] faces, float amount )
+    {
+        var solid = new PolygonMesh { Transform = mesh.Transform };
+        solid.MergeMesh( mesh, Transform.Zero, out _, out _, out var copies );
+        var backs = faces.Select( f => copies[f] ).ToArray();
+        solid.RemoveFaces( solid.FaceHandles.Except( backs ).ToArray() );
+        solid.FlipAllFaces();
+
+        var (ok, _, added) = Thicken( solid, backs, amount );
+        if ( !ok )
+            return (false, null);
+
+        // Side faces stand on the back; the front shares no vertex with it
+        var rim = backs.SelectMany( f => solid.GetFaceVertices( f ) ).ToHashSet();
+        var fronts = added.Where( f => !solid.GetFaceVertices( f ).Any( rim.Contains ) ).ToArray();
+
+        mesh.RemoveFaces( faces );
+        mesh.MergeMesh( solid, Transform.Zero, out _, out _, out var merged );
+        return (true, fronts.Select( f => merged[f] ).ToList());
     }
 
     /// <summary>
