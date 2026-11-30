@@ -30,7 +30,7 @@ public static class MeshTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
-    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape; None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_block" )]
     public static object CreateBlock( string name = "Block", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
@@ -66,7 +66,7 @@ public static class MeshTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
-    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape; None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_plane" )]
     public static object CreatePlane( string name = "Plane", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
@@ -97,7 +97,7 @@ public static class MeshTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
-    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape; None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_cylinder" )]
     public static object CreateCylinder( string name = "Cylinder", string position = "", string size = "",
@@ -147,7 +147,7 @@ public static class MeshTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
-    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape; None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_wedge" )]
     public static object CreateWedge( string name = "Wedge", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
@@ -182,7 +182,7 @@ public static class MeshTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
-    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape; None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_arch" )]
     public static object CreateArch( string name = "Arch", string position = "", string size = "", float thickness = 20f,

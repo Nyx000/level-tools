@@ -122,6 +122,9 @@ internal static class MeshEdit
             throw new Exception( $"textureScale {options.TextureScale} must be above 0 - the editor's default is 0.25" );
         RequireSmoothing( options.Smoothing );
         var tint = string.IsNullOrWhiteSpace( options.Color ) ? Color.White : ColorOf( options.Color );
+        // a number binds to the enum unchecked, and one with no shape behind it would be a mesh that reports collision and has none
+        if ( !Enum.IsDefined( options.Collision ) )
+            throw new Exception( $"collision {(int)options.Collision} is not one of {string.Join( ", ", Enum.GetNames<MeshComponent.CollisionType>() )}" );
 
         var (session, parentGo) = CreationTarget( parent );
         var mat = LoadMaterial( material );
