@@ -1,6 +1,6 @@
 # Level Tools
 
-Level Tools is an s&box editor library that adds 68 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, and the project's collision rules with the object tags they act on. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
+Level Tools is an s&box editor library that adds 70 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, the project's collision rules with the object tags they act on, and checks with the player's own body and movement. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
 
 ## Why not just `run_csharp`?
 
@@ -14,7 +14,7 @@ The editor's own MCP server already lets an agent run arbitrary C# with `run_csh
 
 1. In the s&box editor, open the **Library Manager**, find **Level Tools** and add it to your project.
 2. **Restart the editor.** (`install_package` does not install libraries.)
-3. Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace` and `project` toolsets.
+3. Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `project` and `player` toolsets.
 
 Library tools are not listed in the MCP `tools/list`, so an agent reaches them through `search_tools`, `describe_toolset` and `call_tool`, as with any library's tools.
 
@@ -123,6 +123,13 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `project_get_collision` | Read the project's collision rules: each tag's default result, every tag pair's explicit result, and what two tags come to for traces and for bodies. | read only |
 | `project_set_collision_rule` | Set a collision rule and save it to ProjectSettings/Collision.config immediately. | no (returns the old value) |
 | `project_set_tags` | Add and remove a game object's own tags, which collision rules and trace filters act on; on a prefab instance the change is an override. | yes |
+
+### Player
+
+| Tool | What it does | Undo |
+|---|---|---|
+| `player_drive` | In play, drive the game's own PlayerController along a route at walk or run speed and report its path, whether it arrives and what stopped it; its controls, position, angles and velocity are put back. | no (play mode) |
+| `player_fits` | Whether the player's body fits at a spot or along a line on flat ground, standing or ducked, over one step, and what stops it; with no position, only the player's size, step height, walkable slope, speeds and tags. | read only |
 
 ## Licence
 
