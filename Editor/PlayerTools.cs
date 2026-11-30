@@ -31,8 +31,8 @@ public static class PlayerTools
     /// slope or a flight of stairs rising more than StepHeight reads as blocked - player_drive uses the engine's own
     /// movement. Blocked by a step, it climbs, over a rounded edge or low steps too, until it is StepHeight above from;
     /// StepUp is how far it climbed (0 for not at all), and it doesn't come down again. StoppedAt is where the feet stopped and By what
-    /// stopped them. Body has the player's numbers: Width is BodyRadius, not twice it, and GroundAngle the steepest
-    /// walkable slope in degrees. Without from only Body is returned.
+    /// stopped them. Without from only Body is returned, the player's numbers: Width is BodyRadius, not twice it, and
+    /// GroundAngle the steepest walkable slope in degrees.
     /// </summary>
     /// <param name="from">Where the feet start as 'x,y,z', on the ground. Empty returns only Body.</param>
     /// <param name="to">Where the feet end as 'x,y,z'. Empty checks standing at from.</param>
@@ -52,8 +52,7 @@ public static class PlayerTools
         Require3D( scene );
         var player = string.IsNullOrWhiteSpace( prefab ) ? Controller( scene, id ) : PrefabController( prefab, id );
 
-        var body = Body( player );
-        if ( a is not { } start || b is not { } end ) return new { Body = body };
+        if ( a is not { } start || b is not { } end ) return new { Body = Body( player ) };
 
         var hit = Sweep( scene, player, start, end, ducked );
         var rise = 0f;
@@ -71,7 +70,6 @@ public static class PlayerTools
             Distance = start.Distance( hit.EndPosition - Vector3.Up * rise ),
             By = hit.GameObject is { } by ? new { by.Id, by.Name, Tags = by.Tags.TryGetAll( true ).ToArray() } : null,
             StepUp = rise,
-            Body = body,
         };
     }
 
@@ -81,16 +79,17 @@ public static class PlayerTools
     /// own movement; it doesn't jump, duck or climb ladders. Takes real time. Ends when it arrives (within 8 units
     /// sideways and a step up or down), moves under 2 units in half a second, or runs out of timeout. The controls,
     /// position, angles and velocity are put back afterwards; what it set off on the way (triggers, pickups, damage) is
-    /// not. StoppedBy is what is ahead of it when it didn't arrive, null when nothing is. Path has its position every
-    /// 0.25 s, spaced wider on a long drive to stay within 64.
+    /// not. StoppedBy is what is ahead of it when it didn't arrive, null when nothing is. With path, Path has its
+    /// position every 0.25 s, spaced wider on a long drive to stay within 64; without, it is null.
     /// </summary>
     /// <param name="from">Where the feet start as 'x,y,z', on or just above the ground.</param>
     /// <param name="to">Points to reach in order, each 'x,y,z' at foot height.</param>
     /// <param name="run">Move at RunSpeed instead of WalkSpeed.</param>
     /// <param name="timeout">Real seconds to give it, above 0 and at most 60.</param>
     /// <param name="id">Game object id of the PlayerController. Empty takes the running scene's only active one.</param>
+    /// <param name="path">Also return the positions it passed through.</param>
     [McpTool( "player_drive" )]
-    public static async Task<object> Drive( string from, string[] to, bool run = false, float timeout = 10f, string id = "" )
+    public static async Task<object> Drive( string from, string[] to, bool run = false, float timeout = 10f, string id = "", bool path = false )
     {
         var start = Point( "from", from );
         RequireFinite( "from", start.x, start.y, start.z );
@@ -116,7 +115,7 @@ public static class PlayerTools
             player.UseInputControls = false;
             Place( player, start, Vector3.Zero, Vector3.Zero );
 
-            return await Follow( scene, player, route, run ? player.RunSpeed : player.WalkSpeed, timeout );
+            return await Follow( scene, player, route, run ? player.RunSpeed : player.WalkSpeed, timeout, path );
         }
         finally
         {
@@ -283,7 +282,7 @@ public static class PlayerTools
         return scene;
     }
 
-    static async Task<object> Follow( Scene scene, PlayerController player, Vector3[] route, float speed, float timeout )
+    static async Task<object> Follow( Scene scene, PlayerController player, Vector3[] route, float speed, float timeout, bool withPath )
     {
         var clock = Stopwatch.StartNew();
         var step = Walk( player ).StepUpHeight * Scale( player );
@@ -341,7 +340,7 @@ public static class PlayerTools
             End = player.WorldPosition,
             Seconds = Now( scene ) - began,
             HighestZ = highest,
-            Path = path,
+            Path = withPath ? path : null,
             StoppedBy = stopped is null ? null : new { stopped.Id, stopped.Name },
         };
     }

@@ -294,7 +294,8 @@ public static class MeshEdgeTools
 
     /// <summary>
     /// Move vertices to new positions in the object's local space; the faces using them follow. Give vertex and
-    /// position for one, or vertices and positions for several in one undo step. The user can undo this.
+    /// position for one, or vertices and positions for several in one undo step. One returns its previous and new
+    /// position; several return only how many moved. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertex">One vertex's index from mesh_get_info.</param>
@@ -334,7 +335,7 @@ public static class MeshEdgeTools
 
         return one
             ? new { Id = component.GameObject.Id, Vertex = vertex, Previous = previous[0], Position = to[0] }
-            : new { Id = component.GameObject.Id, Vertices = handles.Select( ( v, i ) => new { v.Index, Previous = previous[i], Position = to[i] } ).ToArray() };
+            : new { Id = component.GameObject.Id, Vertices = handles.Length };
     }
 
     // Known by its plane: the engine can leave a face's index on a piece the bevel cuts off it
