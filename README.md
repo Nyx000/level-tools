@@ -147,7 +147,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `import_material` | Write and compile a material from images or numbers: colour, normal, roughness, metalness, emission, translucency, tint, texture scale and two-sided drawing. | no (writes the material file) |
+| `import_material` | Write and compile a material from images or numbers: colour, normal, roughness, metalness, emission, translucency, tint, texture scale and two-sided drawing. For any shader, with its own features and inputs set by name (glass, blends, yours). | no (writes the material file) |
 | `import_model` | Write and compile a model from an FBX, OBJ or DMX file, with scale, hull or mesh collision, materials and LODs, and read back its size, triangles and unmapped materials. | no (writes the model file) |
 
 ## Licence
