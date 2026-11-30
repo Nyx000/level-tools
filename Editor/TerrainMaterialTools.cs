@@ -132,6 +132,7 @@ public static class TerrainMaterialTools
         RequireFinite( "minSlope, maxSlope and slopeFade", minSlope, maxSlope, slopeFade );
         if ( minSlope > maxSlope ) throw new Exception( $"minSlope {minSlope} is over maxSlope {maxSlope}, so no ground would take it" );
         RequireFinite( "minHeight, maxHeight and heightFade", minHeight ?? 0f, maxHeight ?? 0f, heightFade );
+        if ( heightFade < 0f ) throw new Exception( $"heightFade {heightFade} is under 0 - give the units it fades over, or 0 for a sharp cut" );
         if ( minHeight > maxHeight ) throw new Exception( $"minHeight {minHeight} is over maxHeight {maxHeight}, so no ground would take it" );
 
         var (terrain, session) = ForEdit( id );

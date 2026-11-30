@@ -136,7 +136,7 @@ internal static class MeshEdit
         {
             var face = mesh.AddFace( faces[f].Select( i => handles[i] ).ToArray() );
             if ( !face.IsValid )
-                throw new Exception( $"The engine couldn't add face {f} ({string.Join( ",", faces[f] )}), so nothing was made - at one of its corners the faces before it meet only at that point, or already close round it. List faces so each one meets those before it along an edge, and keep separate fans from sharing a corner" );
+                throw new Exception( $"The engine couldn't add face {f} ({string.Join( ",", faces[f] )}), so nothing was made - at one of its corners the faces before it meet only at that point, or already close round it. If the face order is yours, list each face after one it shares an edge with" );
             mesh.SetFaceMaterial( face, mat );
         }
 

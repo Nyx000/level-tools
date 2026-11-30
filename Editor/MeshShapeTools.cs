@@ -144,7 +144,8 @@ public static class MeshShapeTools
     /// vertex indices counter-clockwise seen from the side it faces, so on a closed shape every face winds counter-clockwise
     /// seen from outside, as the block's do. Indices follow the order given: face i is faces[i], vertex i is vertices[i], and
     /// edge 2k is the k-th distinct edge met walking the faces in order, each from corner j to j+1. Refused before anything
-    /// is made: an index out of range, a face with fewer than three or repeated corners, two vertices at one point, an edge
+    /// is made: an index out of range, a face with fewer than three or repeated corners or no area, the same face twice, a
+    /// vertex no face uses, two vertices at one point, an edge
     /// on more than two faces, and two faces running a shared edge the same way (one is wound backwards). A face the engine
     /// can't join on is refused too, with nothing left behind. Returns what the other creates return, plus OpenEdges: edges
     /// with a face on one side only, 0 for a closed shape. The user can undo this.
@@ -161,6 +162,8 @@ public static class MeshShapeTools
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
+    const int MaxPoints = 4096;
+
     [McpTool( "mesh_create" )]
     public static object CreateFromPoints( string[] vertices, int[][] faces, string name = "Mesh", string position = "", string material = DefaultMaterial,
         string parent = "", string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
@@ -171,6 +174,8 @@ public static class MeshShapeTools
         if ( points.Length < 3 ) throw new Exception( $"Give at least three vertices, as 'x,y,z' - there are {points.Length}" );
         if ( faces is not { Length: > 0 } ) throw new Exception( "Give at least one face, as a list of vertex indices" );
 
+        // every pair is compared below, so the count is capped where that is still instant
+        if ( points.Length > MaxPoints ) throw new Exception( $"{points.Length} vertices is over the {MaxPoints} limit - make it as several meshes" );
         for ( var i = 0; i < points.Length; i++ )
             for ( var j = i + 1; j < points.Length; j++ )
                 if ( (points[i] - points[j]).Length < 0.001f )
@@ -183,6 +188,12 @@ public static class MeshShapeTools
             var outside = face.Where( i => i < 0 || i >= points.Length ).ToArray();
             if ( outside.Length > 0 ) throw new Exception( $"Face {f} uses vertex {outside[0]}, but the vertices are 0 to {points.Length - 1}" );
             if ( face.Distinct().Count() < face.Length ) throw new Exception( $"Face {f} ({string.Join( ",", face )}) uses a vertex twice - each corner once" );
+
+            // Newell's sum: twice the face's area along its normal, zero for corners in a line or a figure of eight
+            var area = face.Select( ( a, k ) => Vector3.Cross( points[a], points[face[(k + 1) % face.Length]] ) ).Aggregate( Vector3.Zero, ( sum, c ) => sum + c );
+            if ( area.Length < 0.0001f ) throw new Exception( $"Face {f} ({string.Join( ",", face )}) has no area - its corners lie in a line or cross over" );
+            if ( faces.Take( f ).Select( ( other, o ) => (other, o) ).FirstOrDefault( x => x.other.Length == face.Length && !x.other.Except( face ).Any() ) is { other: not null } twin )
+                throw new Exception( $"Faces {twin.o} and {f} have the same corners - list each face once" );
         }
 
         // An edge is the same both ways round; two faces share it properly only when they run it in opposite directions
@@ -195,6 +206,9 @@ public static class MeshShapeTools
             if ( on.Length == 2 && on[0].From == on[1].From )
                 throw new Exception( $"Faces {on[0].Face} and {on[1].Face} both run the edge from vertex {on[0].From} to {on[0].To} the same way, so one is wound backwards - list each face's corners counter-clockwise seen from outside" );
         }
+
+        var unused = Enumerable.Range( 0, points.Length ).Except( faces.SelectMany( face => face ) ).ToArray();
+        if ( unused.Length > 0 ) throw new Exception( $"Vertex {unused[0]} is in no face - a loose point would stretch the mesh's bounds; leave it out" );
 
         var made = Create( name, position, material, points, faces, parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) );
         var go = made.GameObject;
