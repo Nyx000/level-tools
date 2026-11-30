@@ -177,7 +177,7 @@ public static class TerrainTools
     /// Sculpt a circle of the heightmap, or with to a stroke from position to to, for stream beds, roads and
     /// trenches: one even band along the line, with no bumps where circles would overlap. Set moves heights
     /// toward height, Raise and Lower add or subtract it, Flatten moves them toward the height under position
-    /// and Smooth toward their neighbours' average. Strength and falloff scale the change toward the rim.
+    /// (with points, the first point on the terrain) and Smooth toward their neighbours' average. Strength and falloff scale the change toward the rim.
     /// Hardness holds full strength out to that share of the radius before the falloff starts, for a level pad
     /// or floor with a soft edge. Separate Raise and Lower strokes add up where they overlap, so chained calls dip or
     /// bulge at their shared ends; give points instead, a polyline in one call, where each texel takes only its
@@ -231,7 +231,8 @@ public static class TerrainTools
         var centreHeight = 0f;
         if ( mode == HeightMode.Flatten )
         {
-            var centre = RequireTexel( terrain, stroke[0] );
+            // The first point on the terrain, since legs off it are skipped
+            var centre = stroke.Select( p => TexelAt( terrain, p ) ).FirstOrDefault( t => t is not null ) ?? RequireTexel( terrain, stroke[0] );
             centreHeight = HeightOf( terrain, map[centre.y * res + centre.x] );
         }
 
@@ -270,8 +271,9 @@ public static class TerrainTools
     /// heights scaled to the full height range - the editor's importer keeps the raw byte instead, so the
     /// same .r8 gives a terrain 257 times taller here. Raw files must be square and match the terrain's
     /// resolution. Any other file is read as an image, resized to the resolution, with brightness as
-    /// height. Warning says when the heights are 8-bit (a .r8, or an 8-bit image): the surface then climbs in
-    /// visible steps of the size it names. Bounds is the whole terrain's world box. The user can undo this.
+    /// height; PNG and JPG are read at 8 bits a channel whatever their depth, so use .r16 for 16-bit heights.
+    /// Warning says when the heights are 8-bit (a .r8, or such an image): the surface then climbs in visible steps
+    /// of the size it names. Bounds is the whole terrain's world box. The user can undo this.
     /// </summary>
     /// <param name="path">File path relative to the project folder, e.g. 'heightmaps/island.png'.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
@@ -285,27 +287,20 @@ public static class TerrainTools
             throw new Exception( $"No file at '{path}' in the project" );
 
         var res = terrain.Storage.Resolution;
-        var heights = Path.GetExtension( file ).ToLowerInvariant() switch
+        var (heights, eightBit) = Path.GetExtension( file ).ToLowerInvariant() switch
         {
-            ".r16" or ".raw" => ReadRaw( file, res, 2 ),
-            ".r8" => ReadRaw( file, res, 1 ),
+            ".r16" or ".raw" => (ReadRaw( file, res, 2 ), false),
+            ".r8" => (ReadRaw( file, res, 1 ), true),
             _ => ReadImage( file, res )
         };
 
         var bounds = CommitHeights( session, terrain, "Import Heightmap", Whole( terrain ), () => heights.CopyTo( terrain.Storage.HeightMap, 0 ) );
-
-        // An 8-bit source lands on multiples of 257, or one under where the image reader's float truncates
-        var seen = new bool[ushort.MaxValue + 1];
-        foreach ( var h in heights ) seen[h] = true;
-        var used = Enumerable.Range( 0, seen.Length ).Where( h => seen[h] ).ToArray();
-        var levels = used.Length;
-        var eightBit = levels is > 1 and <= 256 && used.All( h => h % 257 is 0 or 256 );
         var step = MathF.Round( terrain.Storage.TerrainHeight / 255f, 3 );
 
         return new { Id = terrain.GameObject.Id, Imported = path, Resolution = res, LowestHeight = HeightOf( terrain, heights.Min() ), HighestHeight = HeightOf( terrain, heights.Max() ),
             Bounds = bounds,
             Warning = !eightBit ? null
-                : $"Only {levels} height levels, as an 8-bit source gives: the surface climbs in steps of up to {step} units - import a 16-bit .r16, or soften it with terrain_set_height mode Smooth" };
+                : $"The heights are 8-bit: the surface climbs in steps of up to {step} units - import a 16-bit .r16, or soften it with terrain_set_height mode Smooth" };
     }
 
     /// <summary>
@@ -383,7 +378,8 @@ public static class TerrainTools
         return heights;
     }
 
-    static ushort[] ReadImage( string file, int res )
+    // Eight-bit unless the loader kept floats: it decodes PNG and JPG to 8 bits a channel, 16-bit PNGs included
+    static (ushort[] Heights, bool EightBit) ReadImage( string file, int res )
     {
         using var loaded = Bitmap.CreateFromBytes( File.ReadAllBytes( file ) );
 
@@ -392,8 +388,8 @@ public static class TerrainTools
 
         using var sized = loaded.Width == res && loaded.Height == res ? null : loaded.Resize( res, res );
 
-        return (sized ?? loaded).GetPixels()
+        return ((sized ?? loaded).GetPixels()
             .Select( p => (ushort)(Math.Clamp( p.r * 0.299f + p.g * 0.587f + p.b * 0.114f, 0f, 1f ) * ushort.MaxValue) )
-            .ToArray();
+            .ToArray(), !loaded.IsFloatingPoint);
     }
 }

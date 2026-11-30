@@ -206,9 +206,11 @@ public static class TerrainMaterialTools
     /// <summary>
     /// Cut a hole through the terrain over a circle, or fill one back in. Holes don't render and nothing
     /// collides with them - use them for cave mouths and tunnels. Holes are whole texels (TexelSize units), so
-    /// the cut is a stepped circle: Centre and Radius are the circle as cut, Bounds the box it was cut in. With to
-    /// it cuts along a stroke. With rim, Rim is the outline of the whole hole the cut joined, earlier holes
-    /// included: world 'x,y,z' points at texel corners with z on the surface, in order round it, at most 256
+    /// the cut is a stepped circle: Centre is the middle of its centre texel, Radius reaches the centres of its
+    /// outermost texels, and the stepped edge runs up to half a texel past that - size a lining to Radius plus
+    /// TexelSize / 2, or fit it to Rim. Bounds is the box it was cut in. With to it cuts along a stroke. With rim, Rim
+    /// is the outline of the whole hole the cut joined, earlier holes included: world 'x,y,z' points at texel corners
+    /// with z on the surface, in order counter-clockwise seen from above the terrain, at most 256
     /// (evenly thinned; RimTotal is the full count); fit a lining, frame or tunnel mouth to it. The rim is the hole
     /// as drawn; the engine's collider cuts it half a texel toward +x and +y, so leave that much overlap. Where the hole
     /// reaches the terrain's edge the loop runs along the edge, and RimOpen lists the indices whose stretch to the
@@ -356,16 +358,6 @@ public static class TerrainMaterialTools
 
     static string Format( Vector3 v ) => FormattableString.Invariant( $"{MathF.Round( v.x, 2 )},{MathF.Round( v.y, 2 )},{MathF.Round( v.z, 2 )}" );
 
-    static (ushort Low, ushort High) HeightRange( Terrain terrain, RectInt region )
-    {
-        var (map, res) = (terrain.Storage.HeightMap, terrain.Storage.Resolution);
-        ushort low = ushort.MaxValue, high = 0;
-        for ( var y = region.Top; y < region.Top + region.Height; y++ )
-            for ( var x = region.Left; x < region.Left + region.Width; x++ )
-                (low, high) = (Math.Min( low, map[y * res + x] ), Math.Max( high, map[y * res + x] ));
-        return (low, high);
-    }
-
     // One region, so a whole stroke is one undo step and one sync; texels the falloff gives no weight are left alone.
     // A material to add goes into the list before the paint and leaves it on undo, in the same step.
     static int EditControl( SceneEditorSession session, Terrain terrain, string undoName, TerrainPath path,
@@ -405,7 +397,7 @@ public static class TerrainMaterialTools
         var (x, y) = (texel % storage.Resolution, texel / storage.Resolution);
         var (x0, x1, y0, y1) = (Math.Max( x - 1, 0 ), Math.Min( x + 1, last ), Math.Max( y - 1, 0 ), Math.Min( y + 1, last ));
 
-        float At( int cx, int cy ) => HeightOf( terrain, storage.HeightMap[cy * storage.Resolution + cx] );
+        float At( int cx, int cy ) => Height( terrain, cx, cy );
         var unit = storage.TerrainSize / storage.Resolution;
         var rise = new Vector2( (At( x1, y ) - At( x0, y )) / ((x1 - x0) * unit), (At( x, y1 ) - At( x, y0 )) / ((y1 - y0) * unit) );
         return MathF.Atan( rise.Length ).RadianToDegree();
@@ -474,6 +466,8 @@ public static class TerrainMaterialTools
     static (byte Index, TerrainMaterial Adding) PaintTarget( Terrain terrain, string material )
     {
         var materials = terrain.Storage.Materials;
+        if ( string.IsNullOrWhiteSpace( material ) )
+            throw new Exception( "material is required - give its index, name or asset path as terrain_get_info lists them, or a .tmat path to add" );
         if ( !material.EndsWith( ".tmat", StringComparison.OrdinalIgnoreCase ) || FindMaterial( terrain, material ) >= 0 )
             return (PaintIndex( terrain, material ), null);
 
