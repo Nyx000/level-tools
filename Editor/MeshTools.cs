@@ -17,7 +17,9 @@ public static class MeshTools
     /// block tool does (static, mesh collision, textures aligned to the grid). Textures of all the mesh_create tools
     /// start at the world origin, so neighbours line up where they are made; a later move carries the texture along, and
     /// mesh_set_texture_params with offset '0,0' realigns it. The user can undo this. Returns the new object's id -
-    /// mesh_get_info lists its faces, edges and vertices for the edit tools.
+    /// mesh_get_info lists its faces, edges and vertices for the edit tools. As made, at any size and angle, faces 0 to 5
+    /// face +z, -z, -y, +y, +x, -x (local); edges 0, 2, 4, 6 are the top's -y, +x, +y, -x sides, 8, 10, 12, 14 the
+    /// bottom's +y, +x, -y, -x sides, 16, 18, 20, 22 the uprights at +x-y, -x-y, +x+y, -x+y. An edit can renumber them.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the block's centre as 'x,y,z'.</param>
@@ -28,9 +30,12 @@ public static class MeshTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape; None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_block" )]
     public static object CreateBlock( string name = "Block", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
-        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
     {
         var h = Half( size );
 
@@ -43,13 +48,14 @@ public static class MeshTools
         // Every face is wound counter-clockwise seen from outside
         int[][] faces = [[4, 5, 6, 7], [3, 2, 1, 0], [0, 1, 5, 4], [7, 6, 2, 3], [1, 2, 6, 5], [4, 7, 3, 0]];
 
-        return Created( Create( name, position, material, vertices, faces, parent, new( angles, textureScale, textureAlong, smoothing ) ) );
+        return Created( Create( name, position, material, vertices, faces, parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
     }
 
     /// <summary>
     /// Create a game object with a single flat, upward-facing quad MeshComponent centred on position. It
     /// has no thickness and is one-sided: seen, and stopping traces and bodies, from its front only - use a thin block,
-    /// or mesh_thicken_faces, for a wall. The user can undo this. Returns the new object's id.
+    /// or mesh_thicken_faces, for a wall. As made, its face is 0 and edges 0, 2, 4, 6 are its -y, +x, +y, -x sides.
+    /// The user can undo this. Returns the new object's id.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the plane's centre as 'x,y,z'.</param>
@@ -60,20 +66,26 @@ public static class MeshTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape; None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_plane" )]
     public static object CreatePlane( string name = "Plane", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
-        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
     {
         var s = McpHelpers.OptionalVector<Vector2>( "size", size, "100,100" ) ?? new Vector2( 100 );
         McpHelpers.RequirePositive( "size", new Vector3( s.x, s.y, 1 ) );
         float x = s.x / 2, y = s.y / 2;
 
-        return Created( Create( name, position, material, [new( -x, -y, 0 ), new( x, -y, 0 ), new( x, y, 0 ), new( -x, y, 0 )], [[0, 1, 2, 3]], parent, new( angles, textureScale, textureAlong, smoothing ) ) );
+        return Created( Create( name, position, material, [new( -x, -y, 0 ), new( x, -y, 0 ), new( x, y, 0 ), new( -x, y, 0 )], [[0, 1, 2, 3]], parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
     }
 
     /// <summary>
     /// Create a game object with a capped cylinder MeshComponent standing along z and centred on position.
-    /// Different x and y sizes make an elliptical cylinder. The user can undo this. Returns the new object's id.
+    /// Different x and y sizes make an elliptical cylinder. As made, with n segments and corner k at 360k/n degrees
+    /// from +x toward +y: face 0 is the bottom cap, 1 the top, 2+k the side from corner k to k+1; edge 2(n+k) is the
+    /// top rim from k to k+1, 2((n-2-k) mod n) the bottom rim's, and 4n+2k the upright at k, except that 4n is at
+    /// corner 1 and 4n+2 at corner 0. The user can undo this. Returns the new object's id.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the cylinder's centre as 'x,y,z'.</param>
@@ -85,10 +97,13 @@ public static class MeshTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape; None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_cylinder" )]
     public static object CreateCylinder( string name = "Cylinder", string position = "", string size = "",
         [Sandbox.Range( 3, 64 )] int segments = 16, string material = DefaultMaterial, string parent = "",
-        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
     {
         var h = Half( size );
 
@@ -114,12 +129,14 @@ public static class MeshTools
             faces.Add( [2 * i, 2 * next, 2 * next + 1, 2 * i + 1] );
         }
 
-        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing ) ) );
+        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
     }
 
     /// <summary>
     /// Create a game object with a wedge MeshComponent centred on position: a triangular prism with a flat
-    /// base and a ridge along y at the top, like a roof. The user can undo this. Returns the new object's id.
+    /// base and a ridge along y at the top, like a roof. As made, face 0 is the base, 1 and 2 the -y and +y ends, 3
+    /// and 4 the -x and +x slopes; edges 0, 2, 4, 6 are the base's +y, +x, -y, -x sides, 8 and 10 the -y end's +x and
+    /// -x sides, 12 and 14 the +y end's, 16 the ridge. The user can undo this. Returns the new object's id.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the wedge's centre as 'x,y,z'.</param>
@@ -130,9 +147,12 @@ public static class MeshTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape; None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_wedge" )]
     public static object CreateWedge( string name = "Wedge", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
-        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
     {
         var h = Half( size );
 
@@ -142,13 +162,14 @@ public static class MeshTools
             new( 0, -h.y, h.z ), new( 0, h.y, h.z ),
         ];
 
-        return Created( Create( name, position, material, vertices, [[3, 2, 1, 0], [0, 1, 4], [5, 2, 3], [0, 4, 5, 3], [1, 2, 5, 4]], parent, new( angles, textureScale, textureAlong, smoothing ) ) );
+        return Created( Create( name, position, material, vertices, [[3, 2, 1, 0], [0, 1, 4], [5, 2, 3], [0, 4, 5, 3], [1, 2, 5, 4]], parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
     }
 
     /// <summary>
     /// Create a game object with a closed arch MeshComponent: a half-ellipse band of the given thickness
-    /// standing on the xy plane, open underneath, running through along y. Its base sits at position. The
-    /// user can undo this. Returns the new object's id.
+    /// standing on the xy plane, open underneath, running through along y. Its base sits at position. As made, with
+    /// n segments and step i counted from the -x foot over the top, faces 4i to 4i+3 are that step's outer, inner, -y
+    /// and +y faces, 4n and 4n+1 the -x and +x feet. The user can undo this. Returns the new object's id.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the middle of the arch's base as 'x,y,z'.</param>
@@ -161,10 +182,13 @@ public static class MeshTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape; None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_arch" )]
     public static object CreateArch( string name = "Arch", string position = "", string size = "", float thickness = 20f,
         [Sandbox.Range( 3, 32 )] int segments = 8, string material = DefaultMaterial, string parent = "",
-        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
     {
         var s = McpHelpers.OptionalPoint( "size", size, "100,50,100" ) ?? new Vector3( 100, 50, 100 );
         McpHelpers.RequirePositive( "size", s );
@@ -201,7 +225,7 @@ public static class MeshTools
         faces.Add( [0, 1, 3, 2] );
         faces.Add( [end, end + 2, end + 3, end + 1] );
 
-        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing ) ) );
+        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
     }
 
     /// <summary>

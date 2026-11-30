@@ -114,7 +114,7 @@ public static class MeshSurfaceTools
     [McpTool( "mesh_set_vertex_color" )]
     public static object SetVertexColor( string id, int[] vertices, string color )
     {
-        var value = Color.Parse( color ) ?? throw new Exception( $"'{color}' isn't a colour - give 'r,g,b,a' as 0-1 floats, '#rrggbb' or a name" );
+        var value = ColorOf( color );
         return Paint( id, vertices, "Set Vertex Color", ( mesh, corner ) => mesh.SetVertexColor( corner, value ),
             m => m is not null && m.Flags.GetInt( "VertexPaintUIPickColor" ) == 1 ? null
                 : "its shader doesn't declare vertex-paint colour support, so the colour likely won't show - give those faces a blendable.shader material with mesh_set_face_material" );

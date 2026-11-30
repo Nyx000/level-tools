@@ -14,7 +14,8 @@ internal readonly record struct MeshCounts( int Faces, int Vertices, int Edges )
 /// <summary>Which of the object's axes a texture's U runs along; Default is the engine's grid axes.</summary>
 public enum TextureAlong { Default, X, Y, Z }
 
-internal readonly record struct CreateOptions( string Angles, float TextureScale, TextureAlong Along, float Smoothing );
+internal readonly record struct CreateOptions( string Angles, float TextureScale, TextureAlong Along, float Smoothing,
+    MeshComponent.CollisionType Collision, string Color );
 
 internal static class MeshEdit
 {
@@ -120,6 +121,7 @@ internal static class MeshEdit
         if ( options.TextureScale <= 0 )
             throw new Exception( $"textureScale {options.TextureScale} must be above 0 - the editor's default is 0.25" );
         RequireSmoothing( options.Smoothing );
+        var tint = string.IsNullOrWhiteSpace( options.Color ) ? Color.White : ColorOf( options.Color );
 
         var (session, parentGo) = CreationTarget( parent );
         var mat = LoadMaterial( material );
@@ -144,10 +146,15 @@ internal static class MeshEdit
         var component = go.Components.Create<MeshComponent>( false );
         component.Mesh = mesh;
         component.SmoothingAngle = options.Smoothing;
+        component.Collision = options.Collision;
+        component.Color = tint;
         component.Enabled = true;
 
         return component;
     }
+
+    internal static Color ColorOf( string text ) =>
+        Color.Parse( text ) ?? throw new Exception( $"'{text}' isn't a colour - give 'r,g,b,a' as 0-1 floats, '#rrggbb' or a name" );
 
     internal static object Created( MeshComponent component )
     {
