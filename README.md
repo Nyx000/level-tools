@@ -1,6 +1,6 @@
 # Level Tools
 
-Level Tools is an s&box editor library that adds 72 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, static flags and the scene compiler, the project's collision rules with the object tags they act on, and checks with the player's own body and movement. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
+Level Tools is an s&box editor library that adds 74 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, static flags and the scene compiler, the project's collision rules with the object tags they act on, checks with the player's own body and movement, and materials and models imported from files. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
 
 ## Why not just `run_csharp`?
 
@@ -14,7 +14,7 @@ The editor's own MCP server already lets an agent run arbitrary C# with `run_csh
 
 1. In the s&box editor, open the **Library Manager**, find **Level Tools** and add it to your project.
 2. **Restart the editor.** (`install_package` does not install libraries.)
-3. Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `scenecompile`, `project` and `player` toolsets.
+3. Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `scenecompile`, `project`, `player` and `import` toolsets.
 
 Library tools are not listed in the MCP `tools/list`, so an agent reaches them through `search_tools`, `describe_toolset` and `call_tool`, as with any library's tools.
 
@@ -137,6 +137,13 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 |---|---|---|
 | `player_drive` | In play, drive the game's own PlayerController along a route at walk or run speed and report its path, whether it arrives and what stopped it; its controls, position, angles and velocity are put back. | no (play mode) |
 | `player_fits` | Whether the player's body fits at a spot or along a line on flat ground, standing or ducked, over one step, and what stops it; with no position, only the player's size, step height, walkable slope, speeds and tags. | read only |
+
+### Import
+
+| Tool | What it does | Undo |
+|---|---|---|
+| `import_material` | Write and compile a material from images or numbers: colour, normal, roughness, metalness, emission, translucency, tint and texture scale. | no (writes the material file) |
+| `import_model` | Write and compile a model from an FBX, OBJ or DMX file, with scale, hull or mesh collision, materials and LODs, and read back its size, triangles and unmapped materials. | no (writes the model file) |
 
 ## Licence
 

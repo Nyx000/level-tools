@@ -170,16 +170,31 @@ internal static class McpHelpers
     }
 
     // Prefab paths are relative to Assets, where the asset system registers them
-    internal static string AssetsPath( string path )
+    internal static string AssetsPath( string path ) => AssetsFile( "", path, "prefabs/crate.prefab", ".prefab" );
+
+    // name is the argument a refusal names; empty leaves it out
+    internal static string AssetsFile( string name, string path, string example, params string[] types )
     {
         var root = Project.Current?.GetAssetsPath() ?? throw new Exception( "No project is currently open" );
-        var full = ResolveInside( root, path, "the Assets folder", "prefabs/crate.prefab" );
+        var at = name == "" ? "" : $"{name}: ";
+        string full;
+        try
+        {
+            full = ResolveInside( root, path, "the Assets folder", example );
+        }
+        catch ( Exception e ) when ( name != "" )
+        {
+            throw new Exception( $"{at}{e.Message}", e );
+        }
 
-        if ( !full.EndsWith( ".prefab", StringComparison.OrdinalIgnoreCase ) )
-            throw new Exception( $"'{path}' isn't a .prefab file - give a path like 'prefabs/crate.prefab'" );
+        if ( !types.Contains( Path.GetExtension( full ), StringComparer.OrdinalIgnoreCase ) )
+            throw new Exception( $"{at}'{path}' isn't a {string.Join( " or ", types )} file - give a path like '{example}'" );
 
         return full;
     }
+
+    internal static string AssetsRelative( string full )
+        => Path.GetRelativePath( Project.Current.GetAssetsPath(), full ).Replace( '\\', '/' );
 
     internal static string ResolveInside( string root, string path, string rootName, string example )
     {
