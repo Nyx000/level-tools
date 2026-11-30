@@ -38,7 +38,8 @@ public static class MeshSurfaceTools
     /// Change how a texture is projected onto faces: the U and V axes it runs along (world space), its
     /// offset in texels and its scale in units per texel. Only the arguments you give change; each face
     /// keeps the rest of its own, except that scale without offset or axes scales the offset with it, so
-    /// neighbours stay aligned. The user can undo this. Returns each face's resulting parameters. The engine derives
+    /// neighbours stay aligned. The user can undo this. Returns the id and how many faces it was given; mesh_get_info reads
+    /// the results. The engine derives
     /// axes, offset and scale again from the face's UVs on load, clone and any transform change, so mesh_get_info can
     /// later report other values that map the same.
     /// </summary>
@@ -91,15 +92,7 @@ public static class MeshSurfaceTools
             return 0;
         } );
 
-        return new
-        {
-            Id = component.GameObject.Id,
-            Faces = handles.Select( face =>
-            {
-                component.Mesh.GetFaceTextureParameters( face, out var axisU, out var axisV, out var faceScale );
-                return new { face.Index, UAxis = (Vector3)axisU, VAxis = (Vector3)axisV, Offset = new Vector2( axisU.w, axisV.w ), Scale = faceScale };
-            } ).ToArray()
-        };
+        return new { Id = component.GameObject.Id, Faces = handles.Length };
     }
 
     /// <summary>
@@ -114,7 +107,7 @@ public static class MeshSurfaceTools
     [McpTool( "mesh_set_vertex_color" )]
     public static object SetVertexColor( string id, int[] vertices, string color )
     {
-        var value = Color.Parse( color ) ?? throw new Exception( $"'{color}' isn't a colour - give 'r,g,b,a' as 0-1 floats, '#rrggbb' or a name" );
+        var value = ColorOf( color );
         return Paint( id, vertices, "Set Vertex Color", ( mesh, corner ) => mesh.SetVertexColor( corner, value ),
             m => m is not null && m.Flags.GetInt( "VertexPaintUIPickColor" ) == 1 ? null
                 : "its shader doesn't declare vertex-paint colour support, so the colour likely won't show - give those faces a blendable.shader material with mesh_set_face_material" );

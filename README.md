@@ -60,7 +60,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `mesh_clip_faces` | Cut faces along a plane in the object's local space, splitting every face it crosses. | yes |
 | `mesh_connect_vertices` | Split a face by adding an edge between two of its vertices. | yes |
 | `mesh_create_arch` | Create a game object with a closed arch MeshComponent: a half-ellipse band of the given thickness standing on the xy plane, open underneath, running through along y. | yes |
-| `mesh_create_block` | Create a game object with a box-shaped MeshComponent centred on position, set up as the editor's block tool does (static, mesh collision, textures aligned to the grid), textures starting at the world origin so neighbours line up. | yes |
+| `mesh_create_block` | Create a game object with a box-shaped MeshComponent centred on position, set up as the editor's block tool does (static, mesh collision, textures aligned to the grid), textures starting at the world origin so neighbours line up. Every `mesh_create_*` also takes `collision` (None for decoration) and `color`, and the descriptions of block, plane, wedge and cylinder give the face and edge order they make (arch and sphere: faces). | yes |
 | `mesh_create_cylinder` | Create a game object with a capped cylinder MeshComponent standing along z and centred on position. | yes |
 | `mesh_create_doorway` | Create a game object with a closed wall MeshComponent centred on position with a doorway through it along x, flat-topped or arched. | yes |
 | `mesh_create_plane` | Create a game object with a single flat, upward-facing, one-sided quad MeshComponent centred on position. | yes |
@@ -76,10 +76,10 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `mesh_remove_faces` | Delete faces, leaving a hole with open edges. | yes |
 | `mesh_scale_mesh` | Scale the mesh's vertices about the object's origin, changing its geometry rather than the object's transform (set_game_object does that). | yes |
 | `mesh_set_face_material` | Paint faces with a material, recomputing their texture coordinates as the editor's material tool does. | yes |
-| `mesh_set_texture_params` | Change how a texture is projected onto faces: the U and V axes it runs along (world space, or along one of the object's axes), its offset in texels and its scale in units per texel. | yes |
+| `mesh_set_texture_params` | Change how a texture is projected onto faces: the U and V axes it runs along (world space, or along one of the object's axes), its offset in texels and its scale in units per texel; returns the id and how many faces changed. | yes |
 | `mesh_set_vertex_blend` | Set the blend weights of vertices, on every face corner that uses them - what the editor's vertex paint tool writes in Blend mode for materials that blend several layers. | yes |
 | `mesh_set_vertex_color` | Set the vertex colour of vertices, on every face corner that uses them. | yes |
-| `mesh_set_vertex_position` | Move one or several vertices to new positions in the object's local space; the faces using them follow. | yes |
+| `mesh_set_vertex_position` | Move one or several vertices to new positions in the object's local space; the faces using them follow. Several return only a count. | yes |
 | `mesh_split_edges` | Cut the mesh open along edges: each edge becomes two open edges with vertices of their own, so the faces either side are no longer joined there. | yes |
 | `mesh_thicken_faces` | Give faces thickness: copies them amount units back along their normals and joins the copy to the original with side faces - a plane becomes a slab. | yes |
 
@@ -139,7 +139,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `player_drive` | In play, drive the game's own PlayerController along a route at walk or run speed and report its path, whether it arrives and what stopped it; its controls, position, angles and velocity are put back. | no (play mode) |
+| `player_drive` | In play, drive the game's own PlayerController along a route at walk or run speed and report whether it arrives and what stopped it, and its path when asked; its controls, position, angles and velocity are put back. | no (play mode) |
 | `player_fits` | Whether the player's body fits at a spot or along a line on flat ground, standing or ducked, over one step, and what stops it; with no position, only the player's size, step height, walkable slope, speeds and tags. | read only |
 | `player_press` | In play, hold an input action such as use or jump for a moment, aiming the player's eyes at a target first, and report what took the press or why nothing did; the action is let go and the eyes put back. | no (play mode) |
 

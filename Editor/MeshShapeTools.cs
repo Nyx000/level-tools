@@ -28,13 +28,16 @@ public static class MeshShapeTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_stairs" )]
     public static object CreateStairs( string name = "Stairs", string position = "", string size = "",
         [Sandbox.Range( 2, 64 )] int steps = 8, string material = DefaultMaterial, string parent = "",
-        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
     {
         var builder = new StairsPrimitive { NumberOfSteps = steps, AlignToCamera = false };
-        return FromPrimitive( builder, Half( size ) * 2, name, position, material, parent, new( angles, textureScale, textureAlong, smoothing ) );
+        return FromPrimitive( builder, Half( size ) * 2, name, position, material, parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) );
     }
 
     /// <summary>
@@ -55,10 +58,13 @@ public static class MeshShapeTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_doorway" )]
     public static object CreateDoorway( string name = "Doorway", string position = "", string size = "", float doorWidth = 56f, float doorHeight = 112f,
         float archHeight = 0f, [Sandbox.Range( 2, 32 )] int archSegments = 8, string material = DefaultMaterial, string parent = "",
-        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
     {
         // Below this the engine's builder clamps the opening, or builds nothing, without a word
         const float least = 0.1f;
@@ -76,12 +82,13 @@ public static class MeshShapeTools
             throw new Exception( $"archHeight {archHeight} is part of the opening's height - keep it 0 to {doorHeight - least}" );
 
         var builder = new DoorwayPrimitive { DoorWidth = doorWidth, DoorHeight = doorHeight, ArchHeight = archHeight, ArchSegments = archSegments, AlignToCamera = false };
-        return FromPrimitive( builder, s, name, position, material, parent, new( angles, textureScale, textureAlong, smoothing ) );
+        return FromPrimitive( builder, s, name, position, material, parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) );
     }
 
     /// <summary>
     /// Create a game object with a closed sphere MeshComponent centred on position: rings of quads with a triangle
-    /// fan at each pole. Different sizes make an ellipsoid. The user can undo this. Returns the new object's id.
+    /// fan at each pole. Different sizes make an ellipsoid. As made, face i*rings + b lies in segment i, counted from +x
+    /// toward +y, and band b from the top: 0 and rings-1 are the pole triangles. The user can undo this. Returns the new object's id.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the sphere's centre as 'x,y,z'.</param>
@@ -94,10 +101,13 @@ public static class MeshShapeTools
     /// <param name="textureScale">Texture scale of every face, in units per texel.</param>
     /// <param name="textureAlong">Axis of the object the texture's U follows on the faces that contain it, for planks, beams and posts; faces looking along it keep the default.</param>
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
+    /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
+    /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
     [McpTool( "mesh_create_sphere" )]
     public static object CreateSphere( string name = "Sphere", string position = "", string size = "",
         [Sandbox.Range( 3, 64 )] int segments = 16, [Sandbox.Range( 2, 32 )] int rings = 8, string material = DefaultMaterial, string parent = "",
-        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f )
+        string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
     {
         var h = Half( size );
 
@@ -124,7 +134,7 @@ public static class MeshShapeTools
             faces.Add( [1, At( rings - 2, i + 1 ), At( rings - 2, i )] );
         }
 
-        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing ) ) );
+        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
     }
 
     static object FromPrimitive( PrimitiveBuilder builder, Vector3 size, string name, string position, string material, string parent, CreateOptions options )
