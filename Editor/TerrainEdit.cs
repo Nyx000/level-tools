@@ -410,11 +410,19 @@ internal static class TerrainEdit
     internal static object CommitHeights( SceneEditorSession session, Terrain terrain, string undoName, RectInt region, Action edit )
     {
         var (before, after) = Commit( session, terrain, undoName, s => s.HeightMap, Terrain.SyncFlags.Height, region, edit );
-        ushort low = ushort.MaxValue, high = 0;
-        foreach ( var map in new[] { before, after } )
-            foreach ( var h in map ) (low, high) = (Math.Min( low, h ), Math.Max( high, h ));
+        var (a, b) = (Range( before ), Range( after ));
+        return RegionBounds( terrain, region, Math.Min( a.Low, b.Low ), Math.Max( a.High, b.High ) );
+    }
 
-        return RegionBounds( terrain, region, low, high );
+    /// <summary>The lowest and highest raw height in a region of the heightmap.</summary>
+    internal static (ushort Low, ushort High) HeightRange( Terrain terrain, RectInt region )
+        => Range( Copy( terrain.Storage.HeightMap, terrain.Storage.Resolution, region ) );
+
+    static (ushort Low, ushort High) Range( ushort[] heights )
+    {
+        ushort low = ushort.MaxValue, high = 0;
+        foreach ( var h in heights ) (low, high) = (Math.Min( low, h ), Math.Max( high, h ));
+        return (low, high);
     }
 
     internal static void CommitControl( SceneEditorSession session, Terrain terrain, string undoName, RectInt region, Action edit,
