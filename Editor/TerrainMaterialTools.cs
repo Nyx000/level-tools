@@ -103,7 +103,8 @@ public static class TerrainMaterialTools
     /// <summary>
     /// Paint one material over a circle, or with to along a stroke from position to to, for paths, roads
     /// and rivers. Without falloff it replaces whatever base, overlay and blend were there; with falloff it
-    /// fades into them toward the rim. Holes are kept. The user can undo this, a stroke in one step.
+    /// fades into them toward the rim. With minSlope or maxSlope only ground that steep takes it, so one big
+    /// circle puts rock on every cliff or snow on every ledge. Holes are kept. The user can undo this, a stroke in one step.
     /// TexelsChanged counts texels whose material changed; StrokeLength is the distance from position to
     /// to, any part off the terrain included. Check with terrain_get_material_at.
     /// </summary>
@@ -112,18 +113,26 @@ public static class TerrainMaterialTools
     /// <param name="radius">Brush radius in units.</param>
     /// <param name="falloff">How the material fades toward the rim. None paints it solid to the edge.</param>
     /// <param name="to">Stroke end as 'x,y,z'. Omit or leave empty to paint one circle. Parts of the stroke off the terrain are skipped.</param>
+    /// <param name="minSlope">Least steep ground it paints, in degrees from level.</param>
+    /// <param name="maxSlope">Steepest ground it paints, in degrees from level.</param>
+    /// <param name="slopeFade">Degrees over which it fades in past those limits. 0 cuts off sharp at them.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool( "terrain_paint_material" )]
     public static object PaintMaterial( string position, string material, float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.None,
-        string to = "", string id = "" )
+        string to = "", [Sandbox.Range( 0, 90 )] float minSlope = 0f, [Sandbox.Range( 0, 90 )] float maxSlope = 90f,
+        [Sandbox.Range( 0, 90 )] float slopeFade = 5f, string id = "" )
     {
         var (at, end) = (Point( "position", position ), StrokeEnd( to ));
+        RequireFinite( "minSlope, maxSlope and slopeFade", minSlope, maxSlope, slopeFade );
+        if ( minSlope > maxSlope ) throw new Exception( $"minSlope {minSlope} is over maxSlope {maxSlope}, so no ground would take it" );
+
         var (terrain, session) = ForEdit( id );
         var index = PaintIndex( terrain, material );
         var target = new CompactTerrainMaterial( index, index, 0 );
 
         var changed = EditControl( session, terrain, end is null ? "Terrain Paint" : "Terrain Paint Stroke", at, end, radius, falloff,
-            ( c, w ) => Mix( c, target, w ) );
+            ( c, w ) => Mix( c, target, w ),
+            minSlope > 0f || maxSlope < 90f ? i => SlopeWeight( SlopeAt( terrain, i ), minSlope, maxSlope, slopeFade ) : null );
 
         return new { Id = terrain.GameObject.Id, Index = index, Name = terrain.Storage.Materials[index]?.ResourceName, Falloff = falloff.ToString(),
             StrokeLength = StrokeLength( at, end ), TexelsChanged = changed };
@@ -187,7 +196,7 @@ public static class TerrainMaterialTools
 
     // One region, so a whole stroke is one undo step and one sync; texels the falloff gives no weight are left alone
     static int EditControl( SceneEditorSession session, Terrain terrain, string undoName, Vector3 position, Vector3? to, float radius,
-        TerrainTools.Falloff falloff, Func<CompactTerrainMaterial, float, CompactTerrainMaterial> change )
+        TerrainTools.Falloff falloff, Func<CompactTerrainMaterial, float, CompactTerrainMaterial> change, Func<int, float> share = null )
     {
         var map = terrain.Storage.ControlMap;
         var brush = BrushAt( terrain, position, radius, to );
@@ -196,6 +205,7 @@ public static class TerrainMaterialTools
         CommitControl( session, terrain, undoName, brush.Region, () => brush.ForEach( ( i, _, _, t ) =>
         {
             var weight = FalloffWeight( falloff, t );
+            if ( weight > 0f && share is not null ) weight *= share( i );
             if ( weight <= 0f ) return;
 
             var packed = change( new CompactTerrainMaterial( map[i] ), weight ).Packed;
@@ -206,6 +216,26 @@ public static class TerrainMaterialTools
         } ) );
 
         return changed;
+    }
+
+    // Degrees from level across a texel's neighbours, as the terrain lies before any turn of its object
+    static float SlopeAt( Terrain terrain, int texel )
+    {
+        var storage = terrain.Storage;
+        var last = storage.Resolution - 1;
+        var (x, y) = (texel % storage.Resolution, texel / storage.Resolution);
+        var (x0, x1, y0, y1) = (Math.Max( x - 1, 0 ), Math.Min( x + 1, last ), Math.Max( y - 1, 0 ), Math.Min( y + 1, last ));
+
+        float At( int cx, int cy ) => HeightOf( terrain, storage.HeightMap[cy * storage.Resolution + cx] );
+        var unit = storage.TerrainSize / storage.Resolution;
+        var rise = new Vector2( (At( x1, y ) - At( x0, y )) / ((x1 - x0) * unit), (At( x, y1 ) - At( x, y0 )) / ((y1 - y0) * unit) );
+        return MathF.Atan( rise.Length ).RadianToDegree();
+    }
+
+    static float SlopeWeight( float slope, float min, float max, float fade )
+    {
+        var outside = MathF.Max( min - slope, slope - max );
+        return outside <= 0f ? 1f : fade > 0f ? Math.Max( 0f, 1f - outside / fade ) : 0f;
     }
 
     /// <summary>
