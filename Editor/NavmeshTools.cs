@@ -444,7 +444,7 @@ public static class NavmeshTools
     /// The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred
     /// generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink
     /// counts, disabled components included. Lists the agents with their game object ids and whether each
-    /// is enabled, and the links with their game object ids, Type (null for a plain link) and world Start and End.
+    /// is enabled, and the links with their game object ids, whether each is enabled, Type (null for a plain link) and world Start and End.
     /// </summary>
     /// <param name="limit">How many agents, and how many links, to list. Default 100, max 1000. AgentCount and LinkCount are always the full counts.</param>
     [McpTool.ReadOnly( "navmesh_get_status" )]
@@ -475,7 +475,7 @@ public static class NavmeshTools
             AreaCount = scene.Components.GetAll<NavMeshArea>( FindMode.EverythingInDescendants ).Count(),
             LinkCount = links.Count,
             Agents = agents.Take( limit ).Select( a => new { Id = a.GameObject.Id, Name = a.GameObject.Name, Enabled = a.Active, Speed = a.MaxSpeed, Position = a.GameObject.WorldPosition } ).ToArray(),
-            Links = links.Take( limit ).Select( l => new { Id = l.GameObject.Id, Type = l.Type?.ResourceName, Start = l.WorldStartPosition, End = l.WorldEndPosition } ).ToArray()
+            Links = links.Take( limit ).Select( l => new { Id = l.GameObject.Id, Enabled = l.Active, Type = l.Type?.ResourceName, Start = l.WorldStartPosition, End = l.WorldEndPosition } ).ToArray()
         };
     }
 

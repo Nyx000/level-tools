@@ -167,7 +167,8 @@ public static class TraceTools
     /// to place things or reading the shape of the ground. Grid points run edge to edge across size.
     /// Heights and Slopes are row-major (rows along y, columns along x); null marks a miss. Slope is the
     /// angle in degrees between the surface normal and straight up. With ids, Ids gives the game object hit at each
-    /// point, null on a miss: where one object meets another, or a gap. Filters as trace_ray.
+    /// point: where one object meets another, or a gap. It is null on a miss, and also on a hit with no game object,
+    /// which Heights tells apart. Filters as trace_ray.
     /// </summary>
     /// <param name="center">Grid centre as 'x,y,z'; rays run from z + height down to z - height.</param>
     /// <param name="size">Grid extent as 'x,y' in units; each above 0.</param>

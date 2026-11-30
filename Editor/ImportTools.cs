@@ -31,8 +31,8 @@ public static class ImportTools
     /// already be under Assets; a normal, roughness or translucency image needs both sides a power of two, and so does
     /// the colour image of a translucent material. Roughness, metalness, emission and translucency each take an image or a number from 0 to
     /// 1. Compiled false comes with the compiler's reason in Error, and the written file stays. Waits up to 60 seconds
-    /// for the editor's own content build, then says so, and once compiled until its colour texture loads, so the next
-    /// call can use it (a Warning if it hasn't in 10 s). A cut-out (alpha test) instead of a blend: leave translucency
+    /// for the editor's own content build, then says so, and once compiled until the colour texture it was given loads,
+    /// so the next call can use it (a Warning if it hasn't in 10 s). A cut-out (alpha test) instead of a blend: leave translucency
     /// empty and give settings 'F_ALPHA_TEST=1' and 'TextureTranslucency=' the image. The user cannot undo this: it
     /// writes a project file.
     /// </summary>
@@ -50,7 +50,7 @@ public static class ImportTools
     /// <param name="shader">Shader to write for, e.g. 'shaders/glass.shader'. Empty is 'shaders/complex.shader'. With another shader what you leave empty keeps that shader's own default, and an input it doesn't have is refused.</param>
     /// <param name="settings">What else the shader offers, each 'NAME=value': a feature ('F_OVERLAY_LAYER=1'), one to four numbers ('g_flBlurAmount=0.6') or an image or number for a texture input ('TextureColorB=materials/frost_color.png'). A wrong name is refused with the shader's list.</param>
     /// <param name="overwrite">Replace the file if it exists.</param>
-    /// <param name="worldSize">'w,h' in whole units: one repeat of the image covers that much at the mesh tools' default textureScale of 0.25, as the engine's own materials do. Empty sizes it by the image, 4 pixels a unit.</param>
+    /// <param name="worldSize">'w,h' in whole units: one repeat of the image covers that much at the mesh tools' default textureScale of 0.25, as the engine's own materials do; uvScale still multiplies on top. Empty sizes it by the image, 4 pixels a unit.</param>
     [McpTool( "import_material" )]
     public static async Task<object> ImportMaterial( string path, string color = "", string normal = "", string roughness = "", string metalness = "",
         string emission = "", float emissionStrength = 1, string translucency = "", string tint = "", float uvScale = 1, bool twoSided = false,
@@ -123,7 +123,7 @@ public static class ImportTools
         var (asset, error) = await Compile( full, sheet.Text );
         var result = new Dictionary<string, object> { ["Path"] = AssetsRelative( full ), ["Shader"] = sheet.Shader, ["Compiled"] = asset is not null, ["Error"] = error };
 
-        if ( asset is not null && sheet.Has( "TextureColor" ) && !await ColorLoaded( asset.Path ) )
+        if ( asset is not null && sheet.Wrote( "TextureColor" ) && sheet.BindsColor && !await ColorLoaded( asset.Path ) )
             result["Warning"] = $"Compiled, but its colour texture hadn't loaded after {TextureWaitSeconds} s - wait a moment before reading or using it";
 
         return result;
@@ -166,11 +166,17 @@ public static class ImportTools
 
             var schema = Sandbox.Shader.Load( shader ).Schema;
             foreach ( var c in schema.Combos ) _features.TryAdd( c.Name, c );
+            BindsColor = schema.Variables.Any( v => v.Name == "g_tColor" && v.Type == "Texture" );
             foreach ( var v in schema.Variables.Where( v => v.SourceType == "__SetByArtist__" && v.Type is "InputTexture" or "Float4" or "Int4" or "Bool" ) )
                 _inputs.TryAdd( v.Name, v );
         }
 
         public bool Has( string name ) => _features.ContainsKey( name ) || _inputs.ContainsKey( name );
+
+        public bool Wrote( string name ) => _lines.ContainsKey( name );
+
+        // The texture a colour input fills; a shader without it has nothing to wait for
+        public bool BindsColor { get; }
 
         public void Set( string name, string value, string from )
         {
