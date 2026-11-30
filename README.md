@@ -42,7 +42,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `terrain_get_material_at` | The materials at a world position: the base and overlay material with their indices, the blend between them (0 all base, 1 all overlay), which one dominates, and whether the spot is a hole. | read only |
 | `terrain_import_heightmap` | Replace the whole heightmap from a file in the project. | yes |
 | `terrain_noise` | Fill the heightmap with fractal Perlin noise, all of it or a soft-edged circle. | yes |
-| `terrain_paint_material` | Paint one material over a circle or along a stroke, hard-edged or with a soft falloff, or only where the ground is steep enough or level enough. | yes |
+| `terrain_paint_material` | Paint one material over a circle or along a stroke, hard-edged or with a soft falloff, or only where the ground is steep enough or level enough, or high or low enough (heights above the terrain's base). | yes |
 | `terrain_regenerate_clutter` | Regenerate the objects a ClutterComponent scatters. | no |
 | `terrain_remove_material` | Remove a material from a terrain's list. | yes |
 | `terrain_set_height` | Sculpt a circle of the heightmap, or a stroke along a line for stream beds, roads and trenches; a level pad with a soft edge, or a bed that falls along its length. | yes |
