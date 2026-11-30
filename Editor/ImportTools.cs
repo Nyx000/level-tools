@@ -27,9 +27,9 @@ public static class ImportTools
     static readonly string[] MeshTypes = [".fbx", ".obj", ".dmx"];
 
     /// <summary>
-    /// Write a material file for the engine's complex shader and compile it. Images must already be under Assets; a
-    /// normal, roughness or translucency image needs both sides a power of two, and so does the colour image of a
-    /// translucent material. Roughness, metalness, emission and translucency each take an image or a number from 0 to
+    /// Write a material file and compile it, for the engine's complex shader unless shader names another. Images must
+    /// already be under Assets; a normal, roughness or translucency image needs both sides a power of two, and so does
+    /// the colour image of a translucent material. Roughness, metalness, emission and translucency each take an image or a number from 0 to
     /// 1. Compiled false comes with the compiler's reason in Error, and the written file stays. Waits up to 60 seconds
     /// for the editor's own content build, then says so. The user cannot undo this: it writes a project file.
     /// </summary>
@@ -44,10 +44,13 @@ public static class ImportTools
     /// <param name="tint">'r,g,b' from 0 to 1 as a colour picker shows them (sRGB), multiplied into the colour image. Empty is white.</param>
     /// <param name="uvScale">Texture repeats per UV unit.</param>
     /// <param name="twoSided">Draw the faces from behind too, for single layers such as cloth, paper and leaves.</param>
+    /// <param name="shader">Shader to write for, e.g. 'shaders/glass.shader'. Empty is 'shaders/complex.shader'. With another shader what you leave empty keeps that shader's own default, and an input it doesn't have is refused.</param>
+    /// <param name="settings">What else the shader offers, each 'NAME=value': a feature ('F_OVERLAY_LAYER=1'), one to four numbers ('g_flBlurAmount=0.6') or an image or number for a texture input ('TextureColorB=materials/frost_color.png'). A wrong name is refused with the shader's list.</param>
     /// <param name="overwrite">Replace the file if it exists.</param>
     [McpTool( "import_material" )]
     public static async Task<object> ImportMaterial( string path, string color = "", string normal = "", string roughness = "", string metalness = "",
-        string emission = "", float emissionStrength = 1, string translucency = "", string tint = "", float uvScale = 1, bool twoSided = false, bool overwrite = false )
+        string emission = "", float emissionStrength = 1, string translucency = "", string tint = "", float uvScale = 1, bool twoSided = false,
+        string shader = "", string[] settings = null, bool overwrite = false )
     {
         var full = NewFile( path, "materials/crate.vmat", overwrite );
         var rgb = OptionalPoint( "tint", tint, "white" ) ?? Vector3.One;
@@ -63,44 +66,120 @@ public static class ImportTools
         if ( emissionStrength != 1 && string.IsNullOrWhiteSpace( emission ) )
             throw new Exception( "emissionStrength needs emission - give emission an image, or 1 for an even glow" );
 
+        var sheet = new Sheet( string.IsNullOrWhiteSpace( shader ) ? ComplexShader : shader.Trim() );
+        var own = sheet.Shader != ComplexShader; // another shader keeps its own defaults
         var flat = Numbers( rgb.x, rgb.y, rgb.z );
-        var lines = new List<string> { "shader \"shaders/complex.shader\"", "F_SPECULAR 1" };
-        void Set( string key, string value ) => lines.Add( $"{key} \"{value}\"" );
 
-        if ( twoSided ) lines.Add( "F_RENDER_BACKFACES 1" );
+        if ( twoSided ) sheet.Set( "F_RENDER_BACKFACES", "1", "twoSided" );
 
         var translucent = !string.IsNullOrWhiteSpace( translucency );
         var image = Image( "color", color, translucent );
-        Set( "TextureColor", image ?? flat );
-        if ( image is not null ) Set( "g_vColorTint", flat );
-        if ( Image( "normal", normal, true ) is { } bumps ) Set( "TextureNormal", bumps );
-        Set( "TextureRoughness", ImageOrNumber( "roughness", roughness, "0.6", true ) );
-        Set( "g_vTexCoordScale", Invariant( $"[{uvScale:0.000000} {uvScale:0.000000}]" ) );
+        if ( image is not null || !own || rgb != Vector3.One ) sheet.Set( "TextureColor", image ?? flat, "color" );
+        if ( image is not null && (!own || rgb != Vector3.One) ) sheet.Set( sheet.Has( "g_vColorTint" ) ? "g_vColorTint" : "g_flTintColor", flat, "tint" );
+        if ( Image( "normal", normal, true ) is { } bumps ) sheet.Set( "TextureNormal", bumps, "normal" );
+        if ( ImageOrNumber( "roughness", roughness, own ? "" : "0.6", true ) is { } rough ) sheet.Set( "TextureRoughness", rough, "roughness" );
+        if ( !own || uvScale != 1 ) sheet.Set( "g_vTexCoordScale", Invariant( $"[{uvScale:0.000000} {uvScale:0.000000}]" ), "uvScale" );
 
-        // With the feature off the shader ignores a metalness image and reads one number
-        var metal = ImageOrNumber( "metalness", metalness, "0", false );
-        if ( !metal.StartsWith( '[' ) ) lines.Add( "F_METALNESS_TEXTURE 1" );
-        Set( metal.StartsWith( '[' ) ? "g_flMetalness" : "TextureMetalness", metal.StartsWith( '[' ) ? metal.TrimStart( '[' ).Split( ' ' )[0] : metal );
+        if ( ImageOrNumber( "metalness", metalness, own ? "" : "0", false ) is { } metal )
+        {
+            // With the feature off the complex shader ignores a metalness image and reads one number
+            var number = metal.StartsWith( '[' ) && sheet.Has( "g_flMetalness" );
+            if ( !number && sheet.Has( "F_METALNESS_TEXTURE" ) ) sheet.Set( "F_METALNESS_TEXTURE", "1", "metalness" );
+            sheet.Set( number ? "g_flMetalness" : "TextureMetalness", number ? metal.TrimStart( '[' ).Split( ' ' )[0] : metal, "metalness" );
+        }
 
         if ( !string.IsNullOrWhiteSpace( emission ) )
         {
             var glow = ImageOrNumber( "emission", emission, "", false );
-            lines.Add( "F_SELF_ILLUM 1" );
-            Set( "TextureSelfIllumMask", glow );
-            Set( "g_vSelfIllumTint", glow.StartsWith( '[' ) ? flat : Numbers( 1, 1, 1 ) );
-            Set( "g_flSelfIllumAlbedoFactor", "0.000000" );
+            sheet.Set( "F_SELF_ILLUM", "1", "emission" );
+            sheet.Set( "TextureSelfIllumMask", glow, "emission" );
+            sheet.Set( "g_vSelfIllumTint", glow.StartsWith( '[' ) ? flat : Numbers( 1, 1, 1 ), "emission" );
+            sheet.Set( "g_flSelfIllumAlbedoFactor", "0.000000", "emission" );
             // In stops: the shader raises 2 to it, and clamps g_flSelfIllumScale to 1
-            Set( "g_flSelfIllumBrightness", Invariant( $"{MathF.Log2( emissionStrength ):0.000000}" ) );
+            sheet.Set( "g_flSelfIllumBrightness", Invariant( $"{MathF.Log2( emissionStrength ):0.000000}" ), "emission" );
         }
 
         if ( translucent )
         {
-            lines.Add( "F_TRANSLUCENT 1" );
-            Set( "TextureTranslucency", ImageOrNumber( "translucency", translucency, "", true ) );
+            if ( sheet.Has( "F_TRANSLUCENT" ) ) sheet.Set( "F_TRANSLUCENT", "1", "translucency" );
+            sheet.Set( "TextureTranslucency", ImageOrNumber( "translucency", translucency, "", true ), "translucency" );
         }
 
-        var (asset, error) = await Compile( full, $"Layer0\n{{\n\t{string.Join( "\n\t", lines )}\n}}\n" );
-        return new { Path = AssetsRelative( full ), Compiled = asset is not null, Error = error };
+        foreach ( var entry in settings ?? [] )
+            sheet.Take( entry );
+
+        var (asset, error) = await Compile( full, sheet.Text );
+        return new { Path = AssetsRelative( full ), sheet.Shader, Compiled = asset is not null, Error = error };
+    }
+
+    const string ComplexShader = "shaders/complex.shader";
+
+    // A material file being written, checked against what its shader offers: the compiler drops a name it doesn't know
+    // without a word
+    sealed class Sheet
+    {
+        public string Shader { get; }
+        readonly Dictionary<string, Sandbox.Shader.ComboDescription> _features = [];
+        readonly Dictionary<string, Sandbox.Shader.VariableDescription> _inputs = [];
+        readonly Dictionary<string, string> _lines = [];
+
+        public Sheet( string shader )
+        {
+            Shader = shader;
+
+            if ( !shader.EndsWith( ".shader" ) || !Sandbox.FileSystem.Mounted.FileExists( shader + "_c" ) )
+                throw new Exception( $"shader '{shader}' isn't a compiled shader - give one like 'shaders/glass.shader'; asset_search with type 'shader' lists them" );
+
+            var schema = Sandbox.Shader.Load( shader ).Schema;
+            foreach ( var c in schema.Combos ) _features.TryAdd( c.Name, c );
+            foreach ( var v in schema.Variables.Where( v => v.SourceType == "__SetByArtist__" && v.Type is "InputTexture" or "Float4" or "Int4" or "Bool" ) )
+                _inputs.TryAdd( v.Name, v );
+        }
+
+        public bool Has( string name ) => _features.ContainsKey( name ) || _inputs.ContainsKey( name );
+
+        public void Set( string name, string value, string from )
+        {
+            if ( !Has( name ) ) throw new Exception( $"{from} isn't something {Shader} takes: it has no {name}. {Offers}" );
+            if ( !_lines.TryAdd( name, value ) ) throw new Exception( $"settings sets {name}, which is set already - give it once" );
+        }
+
+        public void Take( string entry )
+        {
+            var at = entry?.IndexOf( '=' ) ?? -1;
+            if ( at < 1 || at == entry.Length - 1 ) throw new Exception( $"settings '{entry}' isn't in the form 'g_flBlurAmount=0.6'" );
+
+            var (name, value) = (entry[..at].Trim(), entry[(at + 1)..].Trim());
+
+            if ( _features.TryGetValue( name, out var feature ) )
+            {
+                if ( !int.TryParse( value, out var pick ) || pick < feature.Min || pick > feature.Max )
+                    throw new Exception( $"settings '{entry}': {name} takes {feature.Min} to {feature.Max}" );
+            }
+            else if ( _inputs.TryGetValue( name, out var input ) )
+                value = input.Type == "InputTexture" ? ImageOrNumber( name, value, "", input.TextureEnding is "normal" or "rough" or "trans" ) : Values( entry, value, input );
+
+            Set( name, value, "settings" );
+        }
+
+        static string Values( string entry, string value, Sandbox.Shader.VariableDescription input )
+        {
+            var parts = value.Split( ',' ).Select( x => float.TryParse( x, NumberStyles.Float, CultureInfo.InvariantCulture, out var n ) ? n : float.NaN ).ToArray();
+            var (low, high) = (input.FloatMin, input.FloatMax);
+
+            if ( parts.Length > 4 || !parts.All( float.IsFinite ) || input.UiType == "Color" && parts.Length < 3 )
+                throw new Exception( $"settings '{entry}' needs {(input.UiType == "Color" ? "'r,g,b'" : "one to four numbers with commas")}" );
+            for ( var i = 0; i < parts.Length; i++ )
+                if ( parts[i] < low[i] || parts[i] > high[i] )
+                    throw new Exception( Invariant( $"settings '{entry}': {parts[i]} is outside {low[i]} to {high[i]}" ) );
+
+            var text = parts.Select( x => Invariant( $"{x:0.000000}" ) );
+            return parts.Length == 1 ? (input.Type == "Float4" ? text.First() : Invariant( $"{parts[0]:0}" )) : $"[{string.Join( ' ', text )}]";
+        }
+
+        string Offers => $"It takes {string.Join( ", ", _features.Keys.Concat( _inputs.Keys ).Order() )}";
+
+        public string Text => $"Layer0\n{{\n\tshader \"{Shader}\"\n\t{string.Join( "\n\t", _lines.Select( x => x.Key.StartsWith( "F_" ) ? $"{x.Key} {x.Value}" : $"{x.Key} \"{x.Value}\"" ) )}\n}}\n";
     }
 
     /// <summary>
@@ -290,6 +369,8 @@ public static class ImportTools
     {
         var text = string.IsNullOrWhiteSpace( value ) ? orElse : value;
 
+        if ( string.IsNullOrEmpty( text ) )
+            return null;
         if ( !float.TryParse( text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number ) )
             return Image( name, text, powerOfTwo );
         if ( !(number >= 0 && number <= 1) )

@@ -296,7 +296,7 @@ public static class PlayerTools
         var began = Now( scene );
         var path = new List<Vector3> { player.WorldPosition };
         var (highest, spacing, sampled) = (player.WorldPosition.z, 0.25f, began);
-        var (mark, marked) = (player.WorldPosition, began);
+        var (mark, marked, moved) = (player.WorldPosition, began, 0f);
         var next = 0;
 
         Vector3 Ahead() => (route[next] - player.WorldPosition).WithZ( 0 );
@@ -320,10 +320,12 @@ public static class PlayerTools
                 }
             }
 
+            // The furthest it got, not where it ended up: turning back at a point, it can be where it was half a second ago
+            moved = MathF.Max( moved, at.Distance( mark ) );
             if ( now - marked >= 0.5f )
             {
-                if ( at.Distance( mark ) < 2f ) break;
-                (mark, marked) = (at, now);
+                if ( moved < 2f ) break;
+                (mark, marked, moved) = (at, now, 0f);
             }
 
             player.WishVelocity = Ahead().Normal * speed;
