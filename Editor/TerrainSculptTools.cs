@@ -28,7 +28,8 @@ public static class TerrainSculptTools
     /// Ridged makes sharp crests, Billow rounded bumps. The same seed and settings give the same result,
     /// and a circle gets the same pattern a whole-terrain call would put there. Outside the circle nothing
     /// changes, so the terrain's border stays where it was. The user can undo this. Returns the new height
-    /// range over the whole terrain, and for a circle Falloff and TexelsChanged (texels whose height changed); follow with terrain_erode for realism.
+    /// range over the whole terrain, Bounds (the world box it could change; after it see terrain_set_height for what
+    /// to rebuild), and for a circle Falloff and TexelsChanged (texels whose height changed); follow with terrain_erode for realism.
     /// </summary>
     /// <param name="type">Noise shape.</param>
     /// <param name="scale">Noise frequency per heightmap texel. Smaller gives broader features.</param>
@@ -74,7 +75,7 @@ public static class TerrainSculptTools
         }
 
         var changed = 0;
-        CommitHeights( session, terrain, "Terrain Noise", brush?.Region ?? Whole( terrain ), () =>
+        var bounds = CommitHeights( session, terrain, "Terrain Noise", brush?.Region ?? Whole( terrain ), () =>
         {
             if ( brush is { } b )
             {
@@ -89,8 +90,9 @@ public static class TerrainSculptTools
 
         var (lowest, highest) = (HeightOf( terrain, map.Min() ), HeightOf( terrain, map.Max() ));
         return brush is null
-            ? (object)new { Id = terrain.GameObject.Id, Type = type.ToString(), Mode = mode.ToString(), LowestHeight = lowest, HighestHeight = highest }
-            : new { Id = terrain.GameObject.Id, Type = type.ToString(), Mode = mode.ToString(), Falloff = falloff.ToString(), TexelsChanged = changed, LowestHeight = lowest, HighestHeight = highest };
+            ? (object)new { Id = terrain.GameObject.Id, Type = type.ToString(), Mode = mode.ToString(), LowestHeight = lowest, HighestHeight = highest, Bounds = bounds }
+            : new { Id = terrain.GameObject.Id, Type = type.ToString(), Mode = mode.ToString(), Falloff = falloff.ToString(), TexelsChanged = changed, LowestHeight = lowest, HighestHeight = highest,
+                Bounds = bounds };
     }
 
     /// <summary>
@@ -101,7 +103,8 @@ public static class TerrainSculptTools
     /// kept, faded by falloff, so the terrain outside it, border included, stays where it was. iterations
     /// counts droplets for the whole heightmap, and a circle gets its box's share by area, so the same
     /// settings weather it as much; Droplets says how many ran, and for a circle Falloff and TexelsChanged are added.
-    /// LowestHeight and HighestHeight are over the whole terrain. Runs on the editor thread - 50000
+    /// LowestHeight and HighestHeight are over the whole terrain; Bounds is the world box it could change (after it
+    /// see terrain_set_height for what to rebuild). Runs on the editor thread - 50000
     /// droplets on a 512 terrain takes about a second; the cost grows with iterations, lifetime and the square
     /// of erosionRadius, so near their maximums together it blocks the editor. The user can undo this.
     /// </summary>
@@ -139,7 +142,7 @@ public static class TerrainSculptTools
         var droplets = region is null ? iterations : Math.Max( 1, (int)Math.Round( (double)iterations * box.Width * box.Height / ((double)res * res) ) );
 
         var changed = 0;
-        CommitHeights( session, terrain, "Terrain Erode", region?.Region ?? box, () =>
+        var bounds = CommitHeights( session, terrain, "Terrain Erode", region?.Region ?? box, () =>
         {
             // Normalised floats, so small per-step changes aren't lost to 16-bit rounding
             var h = new float[box.Width * box.Height];
@@ -160,9 +163,10 @@ public static class TerrainSculptTools
         } );
 
         return region is null
-            ? (object)new { Id = terrain.GameObject.Id, Droplets = iterations, LowestHeight = HeightOf( terrain, map.Min() ), HighestHeight = HeightOf( terrain, map.Max() ) }
+            ? (object)new { Id = terrain.GameObject.Id, Droplets = iterations, LowestHeight = HeightOf( terrain, map.Min() ), HighestHeight = HeightOf( terrain, map.Max() ),
+                Bounds = bounds }
             : new { Id = terrain.GameObject.Id, Droplets = droplets, Falloff = falloff.ToString(), TexelsChanged = changed,
-                LowestHeight = HeightOf( terrain, map.Min() ), HighestHeight = HeightOf( terrain, map.Max() ) };
+                LowestHeight = HeightOf( terrain, map.Min() ), HighestHeight = HeightOf( terrain, map.Max() ), Bounds = bounds };
 
         // Droplets over a width x rows grid; on the whole map it draws the same random numbers in the same order as it always has
         void Simulate( float[] h, int width, int rows )
@@ -239,9 +243,13 @@ public static class TerrainSculptTools
 
     /// <summary>
     /// Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or
-    /// Plateau, or a Ridge or Valley line turned by angle. Crater, Ridge and Valley fade to zero over
-    /// the outer fifth of the radius, so no shape ends in a wall at its edge. Add raises by the shape, Subtract lowers by it,
-    /// Set replaces heights with it. The user can undo this. TexelsChanged counts texels whose height changed. Check with terrain_get_height_region.
+    /// Plateau, or a Ridge or Valley line turned by angle. Hill, Crater, Ridge and Valley fade to zero over
+    /// the outer fifth of the radius, and Mesa and Plateau round both ends of their slope, so no shape ends in a step or
+    /// crease at its edge. Add raises by the shape, Subtract lowers by it, Set moves heights toward it by how much of
+    /// the shape is there, so its rim keeps the ground: the top of a Hill, Mesa, Plateau or Ridge becomes height, and
+    /// the dip of a Crater or Valley moves toward minus height, so its deepest part reaches the terrain's floor (0) -
+    /// for a dip of height use Subtract. The user can undo this. TexelsChanged counts texels whose height changed; Bounds is
+    /// the world box it could change (after it see terrain_set_height for what to rebuild). Check with terrain_get_height_region.
     /// </summary>
     /// <param name="position">Centre of the stamp as 'x,y,z'.</param>
     /// <param name="shape">Landform to stamp.</param>
@@ -264,12 +272,12 @@ public static class TerrainSculptTools
         float cos = MathF.Cos( angle.DegreeToRadian() ), sin = MathF.Sin( angle.DegreeToRadian() );
 
         var changed = 0;
-        CommitHeights( session, terrain, $"Terrain Stamp {shape}", brush.Region, () => brush.ForEach( ( i, dx, dy, t ) =>
+        var bounds = CommitHeights( session, terrain, $"Terrain Stamp {shape}", brush.Region, () => brush.ForEach( ( i, dx, dy, t ) =>
         {
             var dist = t * r;
             var across = -dx * sin + dy * cos;
 
-            // These shapes are still well above zero at the radius, so they fade out over its outer fifth instead of ending in a wall
+            // These shapes are still above zero at the radius (a Hill 1.1%), so they fade out over its outer fifth instead of ending in a step
             var edgeFade = SmoothStep( Math.Clamp( (1f - t) / 0.2f, 0f, 1f ) );
 
             var profile = shape switch
@@ -278,14 +286,15 @@ public static class TerrainSculptTools
                 StampShape.Mesa => SmoothStep( t < 0.7f ? 1f : 1f - (t - 0.7f) / 0.3f ),
                 StampShape.Ridge => Gauss( across, sigma * MathF.Sqrt( 0.3f ) ) * edgeFade,
                 StampShape.Valley => -Gauss( across, sigma * MathF.Sqrt( 0.3f ) ) * edgeFade,
-                StampShape.Plateau => t < 0.6f ? 1f : Math.Max( 0f, 1f - (t - 0.6f) / 0.4f ),
-                _ => Gauss( dist, sigma )
+                StampShape.Plateau => SmoothStep( t < 0.6f ? 1f : 1f - (t - 0.6f) / 0.4f ),
+                _ => Gauss( dist, sigma ) * edgeFade
             };
 
             var current = HeightOf( terrain, map[i] );
             var raw = RawOf( terrain, mode switch
             {
-                StampMode.Set => height * profile,
+                // Toward height by how much of the shape is there, so the rim keeps the ground; over ground at 0 it is height * profile as before
+                StampMode.Set => current * (1f - MathF.Abs( profile )) + height * profile,
                 StampMode.Subtract => current - height * MathF.Abs( profile ),
                 _ => current + height * profile
             } );
@@ -295,15 +304,17 @@ public static class TerrainSculptTools
             changed++;
         } ) );
 
-        return new { Id = terrain.GameObject.Id, Shape = shape.ToString(), Mode = mode.ToString(), TexelsChanged = changed };
+        return new { Id = terrain.GameObject.Id, Shape = shape.ToString(), Mode = mode.ToString(), TexelsChanged = changed, Bounds = bounds };
     }
 
     /// <summary>
     /// Regenerate the objects a ClutterComponent scatters. Volume mode rebuilds everything inside its
     /// Bounds; Infinite mode rebuilds the streamed tiles overlapping the box, or every tile when no box is
     /// given, and they stream back in around the camera. Either fills in over the next frames. Set the
-    /// component's Clutter definition, Seed or Mode with set_component first. Not undoable - generation
-    /// finishes after the call returns; the same seed scatters the same objects again.
+    /// component's Clutter definition, Seed or Mode with set_component first. A .clutter asset is JSON: Entries
+    /// (each a Model or Prefab, with Weight, LocalScale, CastShadows, EnablePhysics), TileSizeEnum, TileRadius and a
+    /// Scatterer. Disabling the component erases its scatter. Not undoable - generation finishes after the call
+    /// returns; the same seed scatters the same objects again.
     /// </summary>
     /// <param name="id">Id of the game object with the ClutterComponent.</param>
     /// <param name="boundsMin">Infinite mode only: box minimum corner as 'x,y,z'. Give with boundsMax.</param>

@@ -47,7 +47,9 @@ public static class MeshFaceTools
 
     /// <summary>
     /// Delete faces, leaving a hole with open edges. Vertices no face uses any more go too. The user can
-    /// undo this. Indices of other faces can change - call mesh_get_info again before the next edit.
+    /// undo this. Indices of other faces can change - call mesh_get_info again before the next edit. Returns RimEdges,
+    /// the hole's open edges (the first 64; RimEdgesTotal counts them all), which mesh_bridge_edges, mesh_extend_edges
+    /// and mesh_add_face take as they are.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="faces">Face indices from mesh_get_info.</param>
@@ -57,13 +59,20 @@ public static class MeshFaceTools
         var (component, session) = ForEdit( id );
         var handles = Faces( component.Mesh, faces );
 
-        Edit( session, component, "Remove Faces", mesh =>
+        var rim = Edit( session, component, "Remove Faces", mesh =>
         {
+            // Known by their ends: an edge that keeps a face on its other side stays, open now
+            var sides = handles.SelectMany( f =>
+            {
+                var v = mesh.GetFaceVertices( f );
+                return v.Select( ( a, i ) => (A: a, B: v[(i + 1) % v.Length]) );
+            } ).ToArray();
             mesh.RemoveFaces( handles );
-            return 0;
+            return sides.Where( s => s.A.IsValid && s.B.IsValid ).Select( s => mesh.FindEdgeConnectingVertices( s.A, s.B ) )
+                .Where( e => e.IsValid && mesh.IsEdgeOpen( e ) ).Select( e => FullEdge( mesh, e ).Index ).Distinct().ToArray();
         } );
 
-        return new { Id = component.GameObject.Id, Removed = handles.Length, Mesh = Counts( component.Mesh ) };
+        return new { Id = component.GameObject.Id, Removed = handles.Length, Mesh = Counts( component.Mesh ), RimEdges = Capped( rim ), RimEdgesTotal = rim.Length };
     }
 
     /// <summary>
@@ -112,7 +121,8 @@ public static class MeshFaceTools
     /// <summary>
     /// Cut faces along a plane in the object's local space, splitting every face it crosses. Faces on the
     /// side the normal points away from are removed unless keepBoth is set, and the cut can be capped to
-    /// close the mesh; caps take texture scale and axes from a face they border. The user can undo this. Returns the cap faces' indices.
+    /// close the mesh; caps take texture scale and axes from a face they border. The user can undo this. Returns the cap faces' indices,
+    /// NewEdges, how many edges the cut made, and NewEdgeIndices, the edges along the cut (the first 64; NewEdgeIndicesTotal counts them all), to bevel or extend.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="point">A point on the plane as 'x,y,z', local space.</param>
@@ -140,7 +150,9 @@ public static class MeshFaceTools
             return 0;
         } );
 
-        return new { Id = component.GameObject.Id, NewEdges = newEdges.Count, CapFaces = Indices( capFaces ), Mesh = Counts( component.Mesh ) };
+        var cut = newEdges.Where( e => e.IsValid ).Select( e => FullEdge( component.Mesh, e ).Index ).Distinct().ToArray();
+        return new { Id = component.GameObject.Id, NewEdges = newEdges.Count, CapFaces = Indices( capFaces ), Mesh = Counts( component.Mesh ),
+            NewEdgeIndices = Capped( cut ), NewEdgeIndicesTotal = cut.Length };
     }
 
     /// <summary>
@@ -267,7 +279,9 @@ public static class MeshFaceTools
 
     /// <summary>
     /// Scale the mesh's vertices about the object's origin, changing its geometry rather than the
-    /// object's transform (set_game_object does that). The user can undo this. Returns the new local bounds.
+    /// object's transform (set_game_object does that). The texture stretches with it: follow with mesh_set_texture_params
+    /// (scale, and offset '0,0' to start it at the world origin again) to put it back on its grid. The user can undo this.
+    /// Returns the new local bounds.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="scale">Scale factor per axis as 'x,y,z', e.g. '2,2,1'. A negative factor mirrors the mesh; its faces are flipped to keep facing outward.</param>

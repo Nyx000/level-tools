@@ -20,6 +20,8 @@ public static class MeshTools
     /// mesh_get_info lists its faces, edges and vertices for the edit tools. As made, at any size and angle, faces 0 to 5
     /// face +z, -z, -y, +y, +x, -x (local); edges 0, 2, 4, 6 are the top's -y, +x, +y, -x sides, 8, 10, 12, 14 the
     /// bottom's +y, +x, -y, -x sides, 16, 18, 20, 22 the uprights at +x-y, -x-y, +x+y, -x+y. An edit can renumber them.
+    /// To stand any of them on terrain: sample the footprint with terrain_get_height_region, set the base at the lowest
+    /// height and make it taller by the spread so no corner floats, then paint the foot with terrain_paint_material.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the block's centre as 'x,y,z'.</param>
@@ -32,10 +34,11 @@ public static class MeshTools
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
+    /// <param name="textureOffset">Where the texture starts, as 'u,v' in texels, on every face. Empty is 0,0: the world origin, so neighbours line up.</param>
     [McpTool( "mesh_create_block" )]
     public static object CreateBlock( string name = "Block", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
         string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
-        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "", string textureOffset = "" )
     {
         var h = Half( size );
 
@@ -48,7 +51,7 @@ public static class MeshTools
         // Every face is wound counter-clockwise seen from outside
         int[][] faces = [[4, 5, 6, 7], [3, 2, 1, 0], [0, 1, 5, 4], [7, 6, 2, 3], [1, 2, 6, 5], [4, 7, 3, 0]];
 
-        return Created( Create( name, position, material, vertices, faces, parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
+        return Created( Create( name, position, material, vertices, faces, parent, new( angles, textureScale, textureAlong, smoothing, collision, color, textureOffset ) ) );
     }
 
     /// <summary>
@@ -68,16 +71,17 @@ public static class MeshTools
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
+    /// <param name="textureOffset">Where the texture starts, as 'u,v' in texels, on every face. Empty is 0,0: the world origin, so neighbours line up.</param>
     [McpTool( "mesh_create_plane" )]
     public static object CreatePlane( string name = "Plane", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
         string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
-        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "", string textureOffset = "" )
     {
         var s = McpHelpers.OptionalVector<Vector2>( "size", size, "100,100" ) ?? new Vector2( 100 );
         McpHelpers.RequirePositive( "size", new Vector3( s.x, s.y, 1 ) );
         float x = s.x / 2, y = s.y / 2;
 
-        return Created( Create( name, position, material, [new( -x, -y, 0 ), new( x, -y, 0 ), new( x, y, 0 ), new( -x, y, 0 )], [[0, 1, 2, 3]], parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
+        return Created( Create( name, position, material, [new( -x, -y, 0 ), new( x, -y, 0 ), new( x, y, 0 ), new( -x, y, 0 )], [[0, 1, 2, 3]], parent, new( angles, textureScale, textureAlong, smoothing, collision, color, textureOffset ) ) );
     }
 
     /// <summary>
@@ -99,11 +103,12 @@ public static class MeshTools
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
+    /// <param name="textureOffset">Where the texture starts, as 'u,v' in texels, on every face. Empty is 0,0: the world origin, so neighbours line up.</param>
     [McpTool( "mesh_create_cylinder" )]
     public static object CreateCylinder( string name = "Cylinder", string position = "", string size = "",
         [Sandbox.Range( 3, 64 )] int segments = 16, string material = DefaultMaterial, string parent = "",
         string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
-        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "", string textureOffset = "" )
     {
         var h = Half( size );
 
@@ -129,7 +134,7 @@ public static class MeshTools
             faces.Add( [2 * i, 2 * next, 2 * next + 1, 2 * i + 1] );
         }
 
-        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
+        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing, collision, color, textureOffset ) ) );
     }
 
     /// <summary>
@@ -149,10 +154,11 @@ public static class MeshTools
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
+    /// <param name="textureOffset">Where the texture starts, as 'u,v' in texels, on every face. Empty is 0,0: the world origin, so neighbours line up.</param>
     [McpTool( "mesh_create_wedge" )]
     public static object CreateWedge( string name = "Wedge", string position = "", string size = "", string material = DefaultMaterial, string parent = "",
         string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
-        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "", string textureOffset = "" )
     {
         var h = Half( size );
 
@@ -162,7 +168,7 @@ public static class MeshTools
             new( 0, -h.y, h.z ), new( 0, h.y, h.z ),
         ];
 
-        return Created( Create( name, position, material, vertices, [[3, 2, 1, 0], [0, 1, 4], [5, 2, 3], [0, 4, 5, 3], [1, 2, 5, 4]], parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
+        return Created( Create( name, position, material, vertices, [[3, 2, 1, 0], [0, 1, 4], [5, 2, 3], [0, 4, 5, 3], [1, 2, 5, 4]], parent, new( angles, textureScale, textureAlong, smoothing, collision, color, textureOffset ) ) );
     }
 
     /// <summary>
@@ -184,11 +190,12 @@ public static class MeshTools
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
+    /// <param name="textureOffset">Where the texture starts, as 'u,v' in texels, on every face. Empty is 0,0: the world origin, so neighbours line up.</param>
     [McpTool( "mesh_create_arch" )]
     public static object CreateArch( string name = "Arch", string position = "", string size = "", float thickness = 20f,
         [Sandbox.Range( 3, 32 )] int segments = 8, string material = DefaultMaterial, string parent = "",
         string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
-        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "", string textureOffset = "" )
     {
         var s = McpHelpers.OptionalPoint( "size", size, "100,50,100" ) ?? new Vector3( 100, 50, 100 );
         McpHelpers.RequirePositive( "size", s );
@@ -225,7 +232,7 @@ public static class MeshTools
         faces.Add( [0, 1, 3, 2] );
         faces.Add( [end, end + 2, end + 3, end + 1] );
 
-        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
+        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing, collision, color, textureOffset ) ) );
     }
 
     /// <summary>
@@ -243,9 +250,13 @@ public static class MeshTools
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="limit">Most faces, edges and vertices to list of each kind. Default 100, max 1000. The counts are always complete. Each kind is cut off on its own, so a listed edge can name a face past the limit; it is still a valid index.</param>
     /// <param name="include">Which kinds to list: Faces, Edges, Vertices. Empty lists all three; one left out is null. A large mesh's full listing runs to hundreds of KB.</param>
+    /// <param name="offset">How many of each kind to skip first, in listing order, to read a mesh over limit in pages: offset 0, then limit, and so on.</param>
     [McpTool.ReadOnly( "mesh_get_info" )]
-    public static object GetInfo( string id, [Sandbox.Range( 0, 1000 )] int limit = 100, MeshPart[] include = null )
+    public static object GetInfo( string id, [Sandbox.Range( 0, 1000 )] int limit = 100, MeshPart[] include = null, int offset = 0 )
     {
+        if ( offset < 0 )
+            throw new Exception( $"offset {offset} can't be below 0" );
+
         bool Listed( MeshPart part ) => include is null or [] || include.Contains( part );
 
         var component = ForRead( id );
@@ -261,7 +272,7 @@ public static class MeshTools
             component.SmoothingAngle,
             Mesh = Counts( mesh ),
             Bounds = new { bounds.Mins, bounds.Maxs },
-            Faces = !Listed( MeshPart.Faces ) ? null : mesh.FaceHandles.Take( limit ).Select( f =>
+            Faces = !Listed( MeshPart.Faces ) ? null : mesh.FaceHandles.Skip( offset ).Take( limit ).Select( f =>
             {
                 mesh.ComputeFaceNormal( f, out var normal );
                 mesh.GetFaceTextureParameters( f, out var axisU, out var axisV, out var scale );
@@ -278,13 +289,13 @@ public static class MeshTools
                     Scale = scale
                 };
             } ).ToArray(),
-            Edges = !Listed( MeshPart.Edges ) ? null : Edges( mesh ).Take( limit ).Select( e =>
+            Edges = !Listed( MeshPart.Edges ) ? null : Edges( mesh ).Skip( offset ).Take( limit ).Select( e =>
             {
                 mesh.GetEdgeVertices( e, out var a, out var b );
                 mesh.GetFacesConnectedToEdge( e, out var faceA, out var faceB );
                 return new { e.Index, Vertices = new[] { a.Index, b.Index }, Open = mesh.IsEdgeOpen( e ), Faces = Indices( [faceA, faceB] ).Distinct().ToArray() };
             } ).ToArray(),
-            Vertices = !Listed( MeshPart.Vertices ) ? null : mesh.VertexHandles.Take( limit ).Select( v =>
+            Vertices = !Listed( MeshPart.Vertices ) ? null : mesh.VertexHandles.Skip( offset ).Take( limit ).Select( v =>
             {
                 var corners = mesh.GetFaceVerticesConnectedToVertex( v, out var all ) ? all.Where( c => mesh.GetHalfEdgeFace( c ).IsValid ).ToArray() : [];
                 return new { v.Index, Position = mesh.GetVertexPosition( v ), Color = Agreed( corners, mesh.GetVertexColor ), Blend = Agreed( corners, mesh.GetVertexBlend ) };

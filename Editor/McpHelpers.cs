@@ -38,8 +38,8 @@ internal static class McpHelpers
         {
             var found = session.Scene?.Directory?.FindByGuid( guid );
 
-            // The scene registers itself in its own directory; a tool handed its id would act on the whole scene
-            if ( found is Scene )
+            // A tool handed the scene's id would act on the whole scene. A loaded scene is in its own directory, a new one isn't
+            if ( found is Scene || session.Scene?.Id == guid )
                 throw new Exception( $"{guid} is the scene itself, not a game object in it - scene_tree shows object ids" );
 
             if ( found is not null ) return found;

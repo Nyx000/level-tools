@@ -67,7 +67,9 @@ public static class MeshEdgeTools
 
     /// <summary>
     /// Cut corners off: replace each vertex with a small face whose corners sit distance along each edge
-    /// that met there. The user can undo this. Returns the new vertices' indices.
+    /// that met there; it takes texture scale and axes from a face it borders, and the faces round it, which the engine
+    /// rebuilds under new indices, keep their own. The user can undo this. Returns the new vertices' indices and
+    /// NewFaces, the corner faces.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertices">Vertex indices from mesh_get_info.</param>
@@ -99,11 +101,38 @@ public static class MeshEdgeTools
         if ( distance >= limit )
             throw new Exception( $"Distance {distance} reaches the next vertex, or the cut from the other end where both ends of an edge are bevelled - stay under {limit:0.##}" );
 
-        var (ok, added) = Edit( session, component, "Bevel Vertices", mesh => (mesh.BevelVertices( handles, distance, out var outVertices ), outVertices), r => r.Item1 );
+        var (ok, added, faces) = Edit( session, component, "Bevel Vertices", mesh =>
+        {
+            // The engine rebuilds the faces round each corner under new indices, on the world grid. A corner face lies
+            // within distance of one cut vertex; any other new face gets back the projection of the old face it shares
+            // most surviving vertices with, or failing that (every corner cut) the old face in its plane
+            var before = mesh.FaceHandles.ToHashSet();
+            var cutAt = handles.Select( mesh.GetVertexPosition ).ToArray();
+            var old = handles.SelectMany( v => FacesAt( mesh, v ) ).Distinct().Select( f =>
+            {
+                mesh.GetFaceTextureParameters( f, out var u, out var v, out var scale );
+                return (Face: OldFace.Of( mesh, f ), Vertices: mesh.GetFaceVertices( f ).Except( handles ).ToHashSet(), U: u, V: v, Scale: scale);
+            } ).ToArray();
+            var done = mesh.BevelVertices( handles, distance, out var outVertices );
+            var fresh = mesh.FaceHandles.Where( f => !before.Contains( f ) ).ToLookup( f =>
+                cutAt.Any( p => mesh.GetFaceVertices( f ).All( v => mesh.GetVertexPosition( v ).Distance( p ) <= distance * 1.01f ) ) );
+            foreach ( var face in fresh[false] )
+            {
+                var (now, at) = (OldFace.Of( mesh, face ), mesh.GetFaceVertices( face ));
+                var shared = old.MaxBy( o => at.Count( o.Vertices.Contains ) );
+                var match = at.Any( shared.Vertices.Contains ) ? [shared] : old.Where( o => o.Face.Holds( now ) ).Take( 1 ).ToArray();
+                foreach ( var was in match )
+                    mesh.SetFaceTextureParameters( face, was.U, was.V, was.Scale );
+            }
+
+            var corners = fresh[true].ToArray();
+            CarryTexture( mesh, corners );
+            return (done, outVertices, corners);
+        }, r => r.Item1 );
         if ( !ok )
             throw Refused( "bevel those vertices" );
 
-        return new { Id = component.GameObject.Id, Vertices = added?.Select( v => v.Index ).ToArray() ?? [], Mesh = Counts( component.Mesh ) };
+        return new { Id = component.GameObject.Id, Vertices = added?.Select( v => v.Index ).ToArray() ?? [], NewFaces = Indices( faces ), Mesh = Counts( component.Mesh ) };
     }
 
     /// <summary>
@@ -158,40 +187,69 @@ public static class MeshEdgeTools
     /// Join two open edges (Open in mesh_get_info, e.g. the rims of holes) with a new face between them.
     /// The edges can be on two meshes, as with the editor's bridge tool: give idB, and that mesh is merged into
     /// id's where it stands (its faces keep their places, materials and paint) and its object is removed, so
-    /// two banks built apart can be joined by one deck. The user can undo this, as one step. Returns the new
-    /// face's index; read indices again with mesh_get_info, since a merge renumbers them.
+    /// two banks built apart can be joined by one deck. edgesA and edgesB bridge several pairs in order, a whole rim
+    /// in one call. New faces take texture scale and axes from a face they border. The user can undo this, as one
+    /// step. Returns the new faces' indices (Face is the first); read indices again with mesh_get_info, since a merge
+    /// renumbers them.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="edgeA">The first open edge's index, on id's mesh.</param>
     /// <param name="edgeB">The second open edge's index, on idB's mesh when idB is given, else on id's.</param>
     /// <param name="idB">Game object id of a second mesh that edgeB is on. Its object must have no children and no component but its MeshComponent, since it is removed.</param>
+    /// <param name="edgesA">Several first edges, instead of edgeA: edgesA[i] is bridged to edgesB[i].</param>
+    /// <param name="edgesB">Several second edges, instead of edgeB, as many as edgesA.</param>
     [McpTool( "mesh_bridge_edges" )]
-    public static object BridgeEdges( string id, int edgeA, int edgeB, string idB = "" )
+    public static object BridgeEdges( string id, int edgeA = -1, int edgeB = -1, string idB = "", int[] edgesA = null, int[] edgesB = null )
     {
+        var one = edgeA != -1 || edgeB != -1;
+        if ( one == (edgesA is { Length: > 0 } || edgesB is { Length: > 0 }) )
+            throw new Exception( $"Give edgeA and edgeB, or edgesA and edgesB{(one ? ", not both" : "")}" );
+        if ( one && (edgeA == -1 || edgeB == -1) )
+            throw new Exception( $"Give both edgeA and edgeB - {(edgeA == -1 ? "edgeA" : "edgeB")} is missing, and a bridge joins two edges" );
+        if ( one )
+            (edgesA, edgesB) = ([edgeA], [edgeB]);
+        if ( edgesA?.Length != edgesB?.Length )
+            throw new Exception( $"edgesA has {edgesA?.Length ?? 0} edges and edgesB {edgesB?.Length ?? 0} - give edgesA and edgesB as pairs, as many of each" );
+
         var (component, session) = ForEdit( id );
         if ( !string.IsNullOrWhiteSpace( idB ) )
-            return BridgeAcross( component, session, edgeA, edgeB, idB );
+            return BridgeAcross( component, session, edgesA, edgesB, idB );
 
-        var handles = Edges( component.Mesh, [edgeA, edgeB] );
-        if ( handles.Length < 2 )
-            throw new Exception( $"Edges {edgeA} and {edgeB} are the same edge - give two different open edges" );
+        var (a, b) = (OpenEdges( component.Mesh, edgesA, "id" ), OpenEdges( component.Mesh, edgesB, "id" ));
+        if ( a.Concat( b ).DistinctBy( e => e.Index ).Count() < a.Length * 2 )
+            throw new Exception( "An edge is in more than one place in edgeA, edgeB, edgesA and edgesB - each open edge can be bridged once, to another" );
 
-        foreach ( var edge in handles )
+        var failed = -1;
+        var faces = Edit( session, component, "Bridge Edges", mesh =>
         {
-            if ( !component.Mesh.IsEdgeOpen( edge ) )
-                throw new Exception( $"Edge {edge.Index} has faces on both sides - bridging needs two open edges, the ones mesh_get_info marks Open" );
-        }
+            var made = new List<FaceHandle>();
+            for ( var i = 0; i < a.Length && failed < 0; i++ )
+            {
+                if ( mesh.BridgeEdges( a[i], b[i], out var face ) ) made.Add( face );
+                else failed = i;
+            }
 
-        var (ok, face) = Edit( session, component, "Bridge Edges", mesh => (mesh.BridgeEdges( handles[0], handles[1], out var newFace ), newFace), r => r.Item1 );
-        if ( !ok )
-            throw Refused( "bridge those edges - they must border different faces" );
+            CarryTexture( mesh, made );
+            return made;
+        }, _ => failed < 0 );
+        if ( failed >= 0 )
+            throw Refused( $"bridge edges {edgesA[failed]} and {edgesB[failed]} - they must border different faces" );
 
-        return new { Id = component.GameObject.Id, Face = face.Index, Mesh = Counts( component.Mesh ) };
+        return new { Id = component.GameObject.Id, Face = faces[0].Index, Faces = Indices( faces ), Mesh = Counts( component.Mesh ) };
+    }
+
+    // Handles of open edges in the order given; what for names the edit in the refusal
+    static HalfEdgeHandle[] OpenEdges( PolygonMesh mesh, int[] indices, string name, string what = "bridging" )
+    {
+        var handles = indices.Select( e => Edges( mesh, [e] )[0] ).ToArray();
+        if ( handles.FirstOrDefault( e => !mesh.IsEdgeOpen( e ) ) is { IsValid: true } closed )
+            throw new Exception( $"Edge {closed.Index} of {name}'s mesh has faces on both sides - {what} needs open edges, the ones mesh_get_info marks Open" );
+        return handles;
     }
 
     // The editor's bridge tool (BridgeTool.OnEnabled) merges the second mesh into a new one with the first, bridges
     // there and removes the second's object; built aside here, so a refusal leaves both meshes as they were
-    static object BridgeAcross( MeshComponent component, Editor.SceneEditorSession session, int edgeA, int edgeB, string idB )
+    static object BridgeAcross( MeshComponent component, Editor.SceneEditorSession session, int[] edgesA, int[] edgesB, string idB )
     {
         var (other, otherSession) = ForEdit( idB );
         if ( other == component )
@@ -205,19 +263,22 @@ public static class MeshEdgeTools
         if ( go.Components.GetAll().FirstOrDefault( c => c != other ) is { } extra )
             throw new Exception( $"'{go.Name}' has a {extra.GetType().Name} besides its mesh, and bridging removes its object - remove the component or bridge the other way round" );
 
-        var a = Edges( component.Mesh, [edgeA] )[0];
-        var b = Edges( other.Mesh, [edgeB] )[0];
-        foreach ( var (mesh, edge, name) in new[] { (component.Mesh, a, "id"), (other.Mesh, b, "idB") } )
-        {
-            if ( !mesh.IsEdgeOpen( edge ) )
-                throw new Exception( $"Edge {edge.Index} of {name}'s mesh has faces on both sides - bridging needs two open edges, the ones mesh_get_info marks Open" );
-        }
+        var (a, b) = (OpenEdges( component.Mesh, edgesA, "id" ), OpenEdges( other.Mesh, edgesB, "idB" ));
+        if ( a.DistinctBy( e => e.Index ).Count() < a.Length || b.DistinctBy( e => e.Index ).Count() < b.Length )
+            throw new Exception( "An edge is in edgesA or edgesB twice - each open edge can be bridged once" );
 
         var merged = new PolygonMesh { Transform = component.Mesh.Transform };
-        merged.MergeMesh( component.Mesh, Transform.Zero, out _, out var edgesA, out _ );
-        merged.MergeMesh( other.Mesh, component.WorldTransform.ToLocal( other.WorldTransform ), out _, out var edgesB, out _ );
-        if ( !merged.BridgeEdges( FullEdge( merged, edgesA[a] ), FullEdge( merged, edgesB[b] ), out var face ) )
-            throw Refused( "bridge those edges" );
+        merged.MergeMesh( component.Mesh, Transform.Zero, out _, out var mapA, out _ );
+        merged.MergeMesh( other.Mesh, component.WorldTransform.ToLocal( other.WorldTransform ), out _, out var mapB, out _ );
+        var faces = new List<FaceHandle>();
+        for ( var i = 0; i < a.Length; i++ )
+        {
+            if ( !merged.BridgeEdges( FullEdge( merged, mapA[a[i]] ), FullEdge( merged, mapB[b[i]] ), out var face ) )
+                throw Refused( $"bridge edges {edgesA[i]} and {edgesB[i]}" );
+            faces.Add( face );
+        }
+
+        CarryTexture( merged, faces );
 
         using var sceneScope = session.Scene.Push();
         using ( session.UndoScope( "Bridge Edges" ).WithComponentChanges( component ).WithGameObjectDestructions( go ).Push() )
@@ -227,7 +288,7 @@ public static class MeshEdgeTools
             go.DestroyImmediate();
         }
 
-        return new { Id = component.GameObject.Id, Face = face.Index, Merged = idB, Mesh = Counts( component.Mesh ) };
+        return new { Id = component.GameObject.Id, Face = faces[0].Index, Faces = Indices( faces ), Merged = idB, Mesh = Counts( component.Mesh ) };
     }
 
     /// <summary>
@@ -267,7 +328,8 @@ public static class MeshEdgeTools
 
     /// <summary>
     /// Grow new faces out of open edges, each extended amount units outward in the plane of its face - to
-    /// widen a floor or continue a wall. The user can undo this. Returns the new faces and outer edges.
+    /// widen a floor or continue a wall. New faces take texture scale and axes from the face each grew from, so a flat
+    /// extension continues its texture. The user can undo this. Returns the new faces and outer edges.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="edges">Open edge indices from mesh_get_info.</param>
@@ -276,16 +338,18 @@ public static class MeshEdgeTools
     public static object ExtendEdges( string id, int[] edges, float amount )
     {
         var (component, session) = ForEdit( id );
-        var handles = Edges( component.Mesh, edges );
-
         RequireFinite( "amount", amount );
         if ( amount == 0 )
             throw new Exception( "Give a non-zero amount" );
 
-        if ( handles.FirstOrDefault( e => !component.Mesh.IsEdgeOpen( e ) ) is { IsValid: true } closed )
-            throw new Exception( $"Edge {closed.Index} has faces on both sides - only open edges (Open in mesh_get_info) can be extended" );
+        var handles = OpenEdges( component.Mesh, Edges( component.Mesh, edges ).Select( e => e.Index ).ToArray(), "id", "extending" );
 
-        var (ok, newEdges, newFaces) = Edit( session, component, "Extend Edges", mesh => (mesh.ExtendEdges( handles, amount, out var outEdges, out var outFaces ), outEdges, outFaces), r => r.Item1 );
+        var (ok, newEdges, newFaces) = Edit( session, component, "Extend Edges", mesh =>
+        {
+            var done = mesh.ExtendEdges( handles, amount, out var outEdges, out var outFaces );
+            CarryTexture( mesh, outFaces );
+            return (done, outEdges, outFaces);
+        }, r => r.Item1 );
         if ( !ok )
             throw Refused( "extend those edges" );
 
@@ -295,7 +359,9 @@ public static class MeshEdgeTools
     /// <summary>
     /// Move vertices to new positions in the object's local space; the faces using them follow. Give vertex and
     /// position for one, or vertices and positions for several in one undo step. One returns its previous and new
-    /// position; several return only how many moved. The user can undo this.
+    /// position; several return only how many moved. Warning names the faces this call bent: a corner more than 0.5
+    /// units off the plane of the others, where it was flat before; it is left out when there are none. The user can
+    /// undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertex">One vertex's index from mesh_get_info.</param>
@@ -322,6 +388,8 @@ public static class MeshEdgeTools
             throw new Exception( "A vertex appears twice in vertices - give each one position" );
         RequireFinite( one ? "position" : "positions", to.SelectMany( p => new[] { p.x, p.y, p.z } ).ToArray() );
         var previous = handles.Select( component.Mesh.GetVertexPosition ).ToArray();
+        var touched = handles.SelectMany( v => FacesAt( component.Mesh, v ) ).Distinct().ToArray();
+        var flat = touched.Where( f => OutOfPlane( component.Mesh, f ) <= MostBend ).ToArray();
 
         Edit( session, component, one ? "Move Vertex" : "Move Vertices", mesh =>
         {
@@ -333,9 +401,43 @@ public static class MeshEdgeTools
             return 0;
         } );
 
-        return one
-            ? new { Id = component.GameObject.Id, Vertex = vertex, Previous = previous[0], Position = to[0] }
-            : new { Id = component.GameObject.Id, Vertices = handles.Length };
+        // A face whose corners leave one plane is split into triangles along a diagonal the engine picks; only faces
+        // this call bent are named
+        var mesh = component.Mesh;
+        var bent = flat.Select( f => (f.Index, Off: OutOfPlane( mesh, f )) ).Where( x => x.Off > MostBend ).OrderBy( x => x.Index ).ToArray();
+        var warning = bent.Length == 0 ? null
+            : $"{(bent.Length == 1 ? "Face" : "Faces")} {string.Join( ", ", bent.Select( x => x.Index ) )} {(bent.Length == 1 ? "is" : "are")} no longer flat (up to {bent.Max( x => x.Off ):0.#} units out of plane): each renders and collides as triangles with a crease - move the other corners too, or split it with mesh_connect_vertices";
+
+        var result = one
+            ? new Dictionary<string, object> { ["Id"] = component.GameObject.Id, ["Vertex"] = vertex, ["Previous"] = previous[0], ["Position"] = to[0] }
+            : new Dictionary<string, object> { ["Id"] = component.GameObject.Id, ["Vertices"] = handles.Length };
+        if ( warning is not null )
+            result["Warning"] = warning;
+        return result;
+    }
+
+    static IEnumerable<FaceHandle> FacesAt( PolygonMesh mesh, VertexHandle vertex ) =>
+        mesh.GetFaceVerticesConnectedToVertex( vertex, out var corners ) ? corners.Select( mesh.GetHalfEdgeFace ).Where( f => f.IsValid ) : [];
+
+    const float MostBend = 0.5f;
+
+    // How far the farthest corner lies from the plane of three consecutive others, the worst over the face: a corner lifted
+    // by d reads about d, where the average plane would split it four ways
+    static float OutOfPlane( PolygonMesh mesh, FaceHandle face )
+    {
+        var p = mesh.GetFaceVertices( face ).Select( mesh.GetVertexPosition ).ToArray();
+        var worst = 0f;
+        for ( var i = 0; i < p.Length; i++ )
+        {
+            var (a, b) = (p[(i + 1) % p.Length] - p[i], p[(i + 2) % p.Length] - p[i]);
+            var normal = Vector3.Cross( a, b );
+            // three corners nearly in a line make a plane that tips at the slightest bend
+            if ( normal.Length < 0.05f * a.Length * b.Length )
+                continue;
+            worst = MathF.Max( worst, p.Max( q => MathF.Abs( normal.Normal.Dot( q - p[i] ) ) ) );
+        }
+
+        return worst;
     }
 
     // Known by its plane: the engine can leave a face's index on a piece the bevel cuts off it

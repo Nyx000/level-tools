@@ -41,6 +41,9 @@ internal readonly record struct TerrainBrush( Vector2Int Centre, Vector2Int End,
     /// <summary>How far along the stroke as given the nearest point to a texel lies, trimmed ends included.</summary>
     public float Share( int dx, int dy ) => From + (To - From) * Along( dx, dy );
 
+    /// <summary>A texel's distance from the stroke: 0 on it, 1 at the rim, above 1 outside.</summary>
+    public float Reach( int x, int y ) => Distance( x - Centre.x, y - Centre.y ) / Radius;
+
     // 0 at Centre to 1 at End; 0 for a circle
     float Along( int dx, int dy )
     {
@@ -58,6 +61,57 @@ internal readonly record struct TerrainBrush( Vector2Int Centre, Vector2Int End,
 
         float ox = dx - along * (End.x - Centre.x), oy = dy - along * (End.y - Centre.y);
         return MathF.Sqrt( ox * ox + oy * oy );
+    }
+}
+
+/// <summary>
+/// A brush, or a polyline of strokes through points, as one edit. Starts holds the point each leg starts from.
+/// A texel under several legs takes only its nearest one, so a joint is no deeper than a single stroke.
+/// </summary>
+internal readonly record struct TerrainPath( TerrainBrush[] Legs, int[] Starts, RectInt Region )
+{
+    /// <summary>Visit each texel with its index, how far along the points it lies (0 at the first, 1 at the second...) and its distance (0 on the line, 1 rim).</summary>
+    public void ForEach( Action<int, float, float> visit )
+    {
+        // One leg visits exactly as the brush always has, so single strokes stay bit for bit the same
+        if ( Legs.Length == 1 )
+        {
+            var (leg, start) = (Legs[0], Starts[0]);
+            leg.ForEach( ( i, dx, dy, t ) => visit( i, start + leg.Share( dx, dy ), t ) );
+            return;
+        }
+
+        var (width, res) = (Region.Width, Legs[0].Resolution);
+        var best = new float[width * Region.Height];
+        var nearest = new int[best.Length];
+        Array.Fill( best, float.PositiveInfinity );
+
+        for ( var l = 0; l < Legs.Length; l++ )
+        {
+            var r = Legs[l].Region;
+            for ( var y = r.Top; y < r.Top + r.Height; y++ )
+                for ( var x = r.Left; x < r.Left + r.Width; x++ )
+                {
+                    var t = Legs[l].Reach( x, y );
+                    var j = (y - Region.Top) * width + x - Region.Left;
+                    if ( t <= 1f && t < best[j] ) (best[j], nearest[j]) = (t, l);
+                }
+        }
+
+        for ( var j = 0; j < best.Length; j++ )
+        {
+            if ( best[j] > 1f ) continue;
+            var (x, y, leg) = (Region.Left + j % width, Region.Top + j / width, Legs[nearest[j]]);
+            visit( y * res + x, Starts[nearest[j]] + leg.Share( x - leg.Centre.x, y - leg.Centre.y ), best[j] );
+        }
+    }
+
+    /// <summary>A height per point, run evenly along each leg, at a place ForEach gives.</summary>
+    public static float Ramp( float[] heights, float along )
+    {
+        if ( heights.Length == 1 ) return heights[0];
+        var k = Math.Min( (int)along, heights.Length - 2 );
+        return heights[k] + (heights[k + 1] - heights[k]) * (along - k);
     }
 }
 
@@ -145,6 +199,15 @@ internal static class TerrainEdit
     internal static TerrainBrush BrushAt( Terrain terrain, Vector3 world, float radius, Vector3? to = null, string what = "brush" )
     {
         var end = to ?? world;
+        return TryBrush( terrain, world, radius, to ) ?? throw new Exception( to is null
+            ? $"A radius {radius} {what} at {world} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size"
+            : $"A radius {radius} stroke from {world} to {end} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
+    }
+
+    /// <summary>BrushAt, null when it misses the terrain: a polyline may have legs off it.</summary>
+    static TerrainBrush? TryBrush( Terrain terrain, Vector3 world, float radius, Vector3? to )
+    {
+        var end = to ?? world;
         RequireFinite( to is null ? "position and radius" : "position, to and radius", world.x, world.y, world.z, end.x, end.y, end.z, radius );
         if ( radius <= 0 )
             throw new Exception( $"Radius must be above zero, got {radius}" );
@@ -152,14 +215,11 @@ internal static class TerrainEdit
         var storage = terrain.Storage;
         var res = storage.Resolution;
         var texels = Math.Max( 1, (int)(radius / terrain.WorldScale.x / storage.TerrainSize * res) );
-        Exception Missed() => new( to is null
-            ? $"A radius {radius} {what} at {world} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size"
-            : $"A radius {radius} stroke from {world} to {end} doesn't reach the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
 
         // Trimmed to the texels the brush could reach, so a far end can't overflow the integer texel maths
         var (a, b) = (TexelPoint( terrain, world ), TexelPoint( terrain, end ));
         if ( !Clip( ref a, ref b, -texels - 1, res + texels + 1, out var from, out var until ) )
-            throw Missed();
+            return null;
 
         Vector2Int centre = Floor( a ), last = Floor( b );
 
@@ -167,10 +227,52 @@ internal static class TerrainEdit
         int right = Math.Min( res, Math.Max( centre.x, last.x ) + texels + 1 ), bottom = Math.Min( res, Math.Max( centre.y, last.y ) + texels + 1 );
 
         if ( right <= left || bottom <= top )
-            throw Missed();
+            return null;
 
         var brush = new TerrainBrush( centre, last, texels, new RectInt( left, top, right - left, bottom - top ), res, from, until );
-        return brush.Any() ? brush : throw Missed();
+        return brush.Any() ? brush : null;
+    }
+
+    /// <summary>One circle for one point, else a stroke along each leg; legs off the terrain are skipped, refused only when all are.</summary>
+    internal static TerrainPath PathAt( Terrain terrain, Vector3[] points, float radius )
+    {
+        if ( points.Length <= 2 )
+        {
+            var leg = BrushAt( terrain, points[0], radius, points.Length == 2 ? points[1] : null );
+            return new( [leg], [0], leg.Region );
+        }
+
+        var (legs, starts) = (new System.Collections.Generic.List<TerrainBrush>(), new System.Collections.Generic.List<int>());
+        for ( var k = 0; k < points.Length - 1; k++ )
+        {
+            if ( TryBrush( terrain, points[k], radius, points[k + 1] ) is not { } leg ) continue;
+            legs.Add( leg );
+            starts.Add( k );
+        }
+
+        if ( legs.Count == 0 )
+            throw new Exception( $"No leg of the {points.Length} points, radius {radius}, reaches the terrain '{terrain.GameObject.Name}' - terrain_get_info shows its position and size" );
+
+        int left = legs.Min( l => l.Region.Left ), top = legs.Min( l => l.Region.Top );
+        int right = legs.Max( l => l.Region.Left + l.Region.Width ), bottom = legs.Max( l => l.Region.Top + l.Region.Height );
+        return new( legs.ToArray(), starts.ToArray(), new RectInt( left, top, right - left, bottom - top ) );
+    }
+
+    /// <summary>
+    /// The points a brush runs through: position alone, position and to, or a points polyline in their place.
+    /// </summary>
+    internal static Vector3[] StrokePoints( string position, string to, string[] points )
+    {
+        if ( points is not { Length: > 0 } )
+        {
+            var (at, end) = (Point( "position", position ), StrokeEnd( to ));
+            return end is { } e ? [at, e] : [at];
+        }
+
+        if ( !string.IsNullOrWhiteSpace( position ) || !string.IsNullOrWhiteSpace( to ) )
+            throw new Exception( "Give points, or position (and to) - not both" );
+
+        return points.Select( ( p, i ) => Point( $"points[{i}]", p ) ).ToArray();
     }
 
     /// <summary>A stroke end given as text: blank means none, so the brush is one circle.</summary>
@@ -178,6 +280,10 @@ internal static class TerrainEdit
 
     /// <summary>A stroke's length across the terrain's plane, any part off the terrain included; 0 for a circle.</summary>
     internal static float StrokeLength( Vector3 from, Vector3? to ) => to is { } end ? MathF.Round( new Vector2( end.x - from.x, end.y - from.y ).Length, 2 ) : 0f;
+
+    /// <summary>StrokeLength summed over a polyline's legs.</summary>
+    internal static float StrokeLength( Vector3[] points )
+        => MathF.Round( points.Zip( points.Skip( 1 ), ( a, b ) => new Vector2( b.x - a.x, b.y - a.y ).Length ).Sum(), 2 );
 
     /// <summary>The circle a whole-heightmap tool is limited to, or null for the whole heightmap when there is no position.</summary>
     internal static TerrainBrush? RegionAt( Terrain terrain, Vector3? position, float? radius )
@@ -252,6 +358,22 @@ internal static class TerrainEdit
         _ => 1f - t
     };
 
+    /// <summary>
+    /// The height above the base of the surface at a world position: rendering and collision put each texel's height at
+    /// its centre, so it runs between the four texel centres round the point.
+    /// </summary>
+    internal static float SurfaceHeight( Terrain terrain, Vector3 world )
+    {
+        var (x, y) = TexelPoint( terrain, world );
+        var (res, map) = (terrain.Storage.Resolution, terrain.Storage.HeightMap);
+        double fx = Math.Clamp( x - 0.5, 0, res - 1 ), fy = Math.Clamp( y - 0.5, 0, res - 1 );
+        int x0 = Math.Min( (int)fx, res - 2 ), y0 = Math.Min( (int)fy, res - 2 );
+        float tx = (float)(fx - x0), ty = (float)(fy - y0);
+
+        float At( int cx, int cy ) => HeightOf( terrain, map[cy * res + cx] );
+        return (At( x0, y0 ) * (1 - tx) + At( x0 + 1, y0 ) * tx) * (1 - ty) + (At( x0, y0 + 1 ) * (1 - tx) + At( x0 + 1, y0 + 1 ) * tx) * ty;
+    }
+
     static Vector2Int UnclampedTexel( Terrain terrain, Vector3 world ) => Floor( TexelPoint( terrain, world ) );
 
     // Multiplied in float as before, so a texel boundary falls where it always has; doubles carry it on from there
@@ -266,10 +388,11 @@ internal static class TerrainEdit
 
     /// <summary>
     /// Run an edit of one map and push it to rendering and collision, with undo. Mirrors the engine's
-    /// own brush tools: the region is copied before and after, and undo or redo copies it back.
+    /// own brush tools: the region is copied before and after, and undo or redo copies it back. undoAlso and
+    /// redoAlso replay a change made alongside the edit (a material added to paint with) in the same step.
     /// </summary>
-    internal static void Commit<T>( SceneEditorSession session, Terrain terrain, string undoName, Func<TerrainStorage, T[]> mapOf,
-        Terrain.SyncFlags flags, RectInt region, Action edit ) where T : unmanaged
+    internal static (T[] Before, T[] After) Commit<T>( SceneEditorSession session, Terrain terrain, string undoName, Func<TerrainStorage, T[]> mapOf,
+        Terrain.SyncFlags flags, RectInt region, Action edit, Action<Terrain> undoAlso = null, Action<Terrain> redoAlso = null ) where T : unmanaged
     {
         var before = Copy( mapOf( terrain.Storage ), terrain.Storage.Resolution, region );
         edit();
@@ -281,11 +404,12 @@ internal static class TerrainEdit
         var scene = session.Scene;
         var componentId = terrain.Id;
 
-        Action Restore( T[] data ) => () =>
+        Action Restore( T[] data, Action<Terrain> also ) => () =>
         {
             if ( scene.Directory.FindComponentByGuid( componentId ) is not Terrain target || target.Storage is null )
                 return;
 
+            also?.Invoke( target );
             var map = mapOf( target.Storage );
             for ( var y = 0; y < region.Height; y++ )
                 Array.Copy( data, y * region.Width, map, (region.Top + y) * target.Storage.Resolution + region.Left, region.Width );
@@ -293,15 +417,46 @@ internal static class TerrainEdit
             target.ApplyStorageChanges( flags, region );
         };
 
-        session.AddUndo( undoName, Restore( before ), Restore( after ) );
+        session.AddUndo( undoName, Restore( before, undoAlso ), Restore( after, redoAlso ) );
         session.HasUnsavedChanges = true;
+        return (before, after);
     }
 
-    internal static void CommitHeights( SceneEditorSession session, Terrain terrain, string undoName, RectInt region, Action edit )
-        => Commit( session, terrain, undoName, s => s.HeightMap, Terrain.SyncFlags.Height, region, edit );
+    /// <summary>Commit a height edit; returns the world Bounds of the region, from the lowest height in it before or after to the highest.</summary>
+    internal static object CommitHeights( SceneEditorSession session, Terrain terrain, string undoName, RectInt region, Action edit )
+    {
+        var (before, after) = Commit( session, terrain, undoName, s => s.HeightMap, Terrain.SyncFlags.Height, region, edit );
+        var (a, b) = (Range( before ), Range( after ));
+        return RegionBounds( terrain, region, Math.Min( a.Low, b.Low ), Math.Max( a.High, b.High ) );
+    }
 
-    internal static void CommitControl( SceneEditorSession session, Terrain terrain, string undoName, RectInt region, Action edit )
-        => Commit( session, terrain, undoName, s => s.ControlMap, Terrain.SyncFlags.Control, region, edit );
+    /// <summary>The lowest and highest raw height in a region of the heightmap.</summary>
+    internal static (ushort Low, ushort High) HeightRange( Terrain terrain, RectInt region )
+        => Range( Copy( terrain.Storage.HeightMap, terrain.Storage.Resolution, region ) );
+
+    static (ushort Low, ushort High) Range( ushort[] heights )
+    {
+        ushort low = ushort.MaxValue, high = 0;
+        foreach ( var h in heights ) (low, high) = (Math.Min( low, h ), Math.Max( high, h ));
+        return (low, high);
+    }
+
+    internal static void CommitControl( SceneEditorSession session, Terrain terrain, string undoName, RectInt region, Action edit,
+        Action<Terrain> undoAlso = null, Action<Terrain> redoAlso = null )
+        => Commit( session, terrain, undoName, s => s.ControlMap, Terrain.SyncFlags.Control, region, edit, undoAlso, redoAlso );
+
+    /// <summary>A texel region as world Bounds { Mins, Maxs }, from raw height low to high; navmesh_generate_tile takes it as its box.</summary>
+    internal static object RegionBounds( Terrain terrain, RectInt region, ushort low, ushort high )
+    {
+        var s = terrain.Storage.TerrainSize / terrain.Storage.Resolution;
+        var local = new BBox( new Vector3( region.Left * s, region.Top * s, HeightOf( terrain, low ) ),
+            new Vector3( (region.Left + region.Width) * s, (region.Top + region.Height) * s, HeightOf( terrain, high ) ) );
+        var world = local.Transform( terrain.WorldTransform );
+        return new { world.Mins, world.Maxs };
+    }
+
+    /// <summary>World units a texel spans along the terrain.</summary>
+    internal static float TexelSize( Terrain terrain ) => terrain.Storage.TerrainSize / terrain.Storage.Resolution * terrain.WorldScale.x;
 
     static T[] Copy<T>( T[] map, int resolution, RectInt region ) where T : unmanaged
     {

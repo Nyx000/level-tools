@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Editor;
 using Editor.Mcp;
 using Sandbox;
@@ -15,66 +16,136 @@ public static class PrefabTools
     /// <summary>
     /// Save a game object and its children as a new prefab file, and turn the object into an instance
     /// of it. When the object is already part of a prefab instance, the engine replaces it with a
-    /// linked clone, so the returned Id differs from the one given. The file is written immediately;
-    /// the user can undo the change to the scene, but not the file. Loading true means the engine is still loading
-    /// the new prefab: wait about 3 s before placing it, as the Warning says; false means no pending load was seen,
-    /// not a guarantee.
+    /// linked clone, so the returned Id differs from the one given. The file and its .meta are written immediately;
+    /// the user can undo the change to the scene, but not the files. Returns once the engine has loaded the new
+    /// prefab, so it can be placed at once (usually under a second, up to 10 s). AssetId is the guid written to the
+    /// .meta, null when the engine had no asset to write it for; an overwrite keeps it. Loading true means it was
+    /// still loading at 10 s: wait, as the Warning says. overwrite replaces an existing prefab. From the outermost
+    /// root of an instance of that prefab it is written back as prefab_apply does: the Id stays, and the other
+    /// instances keep their objects and overrides. From anything else it is refused while an open scene holds an
+    /// instance of it, or a prefab tab has it open, since a rewritten file gives their objects new ids.
     /// </summary>
     /// <param name="id">Game object id, from scene_tree or find_game_objects.</param>
     /// <param name="path">New prefab path relative to Assets, e.g. 'prefabs/crate.prefab'. Missing folders are created.</param>
+    /// <param name="overwrite">Replace the prefab if it exists.</param>
     [McpTool( "prefab_create" )]
-    public static object Create( string id, string path )
+    public static async Task<object> Create( string id, string path, bool overwrite = false )
     {
         var go = FindByGuid( id );
         var full = AssetsPath( path );
+        var rel = AssetsRelative( full );
+        var exists = File.Exists( full );
 
-        if ( File.Exists( full ) )
-            throw new Exception( $"'{path}' already exists - use prefab_apply to update an existing prefab, or pick a new path" );
+        if ( exists && !overwrite )
+            throw new Exception( $"'{path}' already exists - set overwrite to replace it, use prefab_apply to update it from an instance, or pick a new path" );
 
         var session = SessionOf( go );
         var before = new { Id = go.Id, WasInstanceOf = go.IsPrefabInstance ? OutermostRoot( go ).PrefabInstanceSource : null };
+        var writeBack = exists && EditorUtility.Prefabs.IsOuterMostPrefabRoot( go ) && SamePrefab( go.PrefabInstanceSource, rel );
+
+        if ( exists && !writeBack )
+            RefuseHeld( path, rel );
 
         Directory.CreateDirectory( Path.GetDirectoryName( full ) );
-
-        using var sceneScope = session.Scene.Push();
         GameObject result;
-        var undo = session.UndoScope( "Convert to Prefab" ).WithGameObjectChanges( go, GameObjectUndoFlags.All ).WithGameObjectCreations();
 
-        // An instance is replaced by a clone and destroyed; without recording that, undo removes the clone and loses the object
-        if ( go.IsPrefabInstance )
-            undo = undo.WithGameObjectDestructions( go );
-
-        using ( undo.Push() )
+        // Both scopes end before the wait below, which spans frames
+        using ( session.Scene.Push() )
         {
-            result = EditorUtility.Prefabs.ConvertGameObjectToPrefab( go, full );
+            if ( writeBack )
+            {
+                // As prefab_apply on an instance root: ids are kept, so other instances keep their objects and overrides
+                result = go;
+                EditorUtility.Prefabs.WriteInstanceToPrefab( go );
+                session.HasUnsavedChanges = true;
+            }
+            else
+            {
+                var undo = session.UndoScope( "Convert to Prefab" ).WithGameObjectChanges( go, GameObjectUndoFlags.All ).WithGameObjectCreations();
+
+                // An instance is replaced by a clone and destroyed; without recording that, undo removes the clone and loses the object
+                if ( go.IsPrefabInstance )
+                    undo = undo.WithGameObjectDestructions( go );
+
+                using ( undo.Push() )
+                    result = EditorUtility.Prefabs.ConvertGameObjectToPrefab( go, full );
+            }
         }
 
         if ( result is null )
             throw new Exception( $"The engine couldn't write '{path}' - a prefab can't contain an instance of itself; read_console has the reason" );
 
+        // The engine keeps the guid in memory only; on disk, the scene's placements keep the same guid after a restart
+        Guid? assetId = null;
+        if ( ResourceLibrary.Get<PrefabFile>( result.PrefabInstanceSource ) is { } file && ResourceId.Get( file ).Guid is { } guid
+            && AssetSystem.FindByPath( rel ) is { } asset )
+        {
+            asset.MetaData.Set( "guid", guid );
+            assetId = guid;
+        }
+
+        var loading = !await Loaded( rel, full );
+
         var response = new Dictionary<string, object>
         {
             ["Id"] = result.Id,
             ["Path"] = result.PrefabInstanceSource,
+            ["AssetId"] = assetId,
             ["Before"] = before,
             ["After"] = new { IsInstance = result.IsPrefabInstance },
+            ["Loading"] = loading,
         };
 
-        // The engine can leave the new prefab a load promise; its late load from the compiled placeholder empties the
-        // prefab for a few seconds (Facepunch/sbox-public#12447, seen right after an instance was turned into a prefab)
-        if ( ResourceLibrary.Get<PrefabFile>( result.PrefabInstanceSource ) is { } file && IsPromiseProperty?.GetValue( file ) is bool loading )
-        {
-            response["Loading"] = loading;
-            if ( loading )
-                response["Warning"] = $"The engine is still loading '{path}' - wait before using it (it usually clears within about 3 s), then place it and check the instance's children; until then an instance can come out empty and prefab_apply on it can fail";
-        }
+        if ( loading )
+            response["Warning"] = $"The engine was still loading '{path}' after {LoadWaitSeconds} s - wait before using it, then place it and check the instance's children; until then an instance can come out empty and prefab_apply on it can fail";
 
         return response;
     }
 
-    // Internal on GameResource; null if the engine renames it, and then Loading is left out rather than guessed
+    // Every instance root counts, nested ones too: each would be left pointing at objects the new file no longer has
+    static void RefuseHeld( string path, string rel )
+    {
+        var held = SceneEditorSession.All.Where( s => s.Scene is not null )
+            .Select( s => (s.Scene.Name, Count: s.Scene.GetAllObjects( false ).Count( x => x.IsPrefabInstanceRoot && SamePrefab( x.PrefabInstanceSource, rel ) ),
+                Editing: s.Scene.Source is PrefabFile pf && SamePrefab( pf.ResourcePath, rel )) )
+            .Where( x => x.Count > 0 || x.Editing ).ToList();
+
+        if ( held.Count == 0 ) return;
+
+        var where = string.Join( ", ", held.Select( x => x.Editing ? $"'{x.Name}' is a tab editing it" : $"'{x.Name}' holds {x.Count}" ) );
+        throw new Exception( $"'{path}' is in use in open scenes, nested instances counted ({where}); a rewritten prefab would leave them unlinked - delete or prefab_break the instances and close the prefab's tab first, or give the id of an instance's outermost root to write it back" );
+    }
+
+    const int LoadWaitSeconds = 10;
+
+    // The engine can leave a new prefab a load promise whose late load, from the compiled placeholder, empties it until
+    // the full compile lands (Facepunch/sbox-public#12447). Loaded means none of that is pending: no promise, the root
+    // in memory is the one on disk, and the compiled file is current
+    static async Task<bool> Loaded( string rel, string full )
+    {
+        // A root the engine built in code reads back quoted
+        static string Guid( System.Text.Json.Nodes.JsonNode root ) => root?["__guid"]?.ToString().Trim( '"' );
+        var onDisk = Guid( System.Text.Json.Nodes.JsonNode.Parse( File.ReadAllText( full ) )?["RootObject"] );
+
+        for ( RealTimeSince waited = 0; waited < LoadWaitSeconds; )
+        {
+            var file = ResourceLibrary.Get<PrefabFile>( rel );
+            if ( file is not null && IsPromiseProperty?.GetValue( file ) is not true
+                && string.Equals( Guid( file.RootObject ), onDisk, StringComparison.OrdinalIgnoreCase )
+                && AssetSystem.FindByPath( rel ) is { IsCompiledAndUpToDate: true } )
+                return true;
+
+            await Task.Delay( 20 );
+        }
+
+        return false;
+    }
+
+    // Internal on GameResource; null if the engine renames it, and then the other signs decide
     static readonly System.Reflection.PropertyInfo IsPromiseProperty =
         typeof( GameResource ).GetProperty( "IsPromise", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic );
+
+    static bool SamePrefab( string a, string b ) => string.Equals( NormalizePrefabPath( a ), NormalizePrefabPath( b ), StringComparison.OrdinalIgnoreCase );
 
     /// <summary>
     /// List the prefab instances in the open scene - outermost instances only, so a prefab nested inside

@@ -16,7 +16,10 @@ public static class MeshShapeTools
     /// Create a game object with a staircase MeshComponent filling size and centred on position, the shape the
     /// editor's Stairs tool makes: equal steps climbing toward +x, solid sides and back, open underneath. The sides
     /// are one face a step, so their edges are open too. A step is size.z / steps high; a player climbs one no higher
-    /// than its StepHeight (player_fits). The user can undo this. Returns the new object's id.
+    /// than its StepHeight (player_fits; returned in world units). As made, with step i counted from the bottom, faces 4i to 4i+3 are its tread,
+    /// riser, -y side and +y side, and face 4*steps the back. The user can undo this. Returns the new object's id, the
+    /// StepHeight, and in world space Bottom, the foot of the first riser, and Top, the middle of the top tread, both
+    /// midway across: a route for player_drive, or where a landing or the next flight meets it.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the staircase's centre as 'x,y,z'.</param>
@@ -30,20 +33,34 @@ public static class MeshShapeTools
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
+    /// <param name="textureOffset">Where the texture starts, as 'u,v' in texels, on every face. Empty is 0,0: the world origin, so neighbours line up.</param>
     [McpTool( "mesh_create_stairs" )]
     public static object CreateStairs( string name = "Stairs", string position = "", string size = "",
         [Sandbox.Range( 2, 64 )] int steps = 8, string material = DefaultMaterial, string parent = "",
         string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
-        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "", string textureOffset = "" )
     {
         var builder = new StairsPrimitive { NumberOfSteps = steps, AlignToCamera = false };
-        return FromPrimitive( builder, Half( size ) * 2, name, position, material, parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) );
+        var h = Half( size );
+        var made = FromPrimitive( builder, h * 2, name, position, material, parent, new( angles, textureScale, textureAlong, smoothing, collision, color, textureOffset ) );
+        var world = made.WorldTransform;
+        var result = Created( made );
+        // In world units, as Bottom and Top are: the object can be scaled
+        result["StepHeight"] = h.z * 2 / steps * world.Scale.z;
+        result["Bottom"] = world.PointToWorld( new Vector3( -h.x, 0, -h.z ) );
+        result["Top"] = world.PointToWorld( new Vector3( h.x - h.x / steps, 0, h.z ) );
+        return result;
     }
 
     /// <summary>
     /// Create a game object with a closed wall MeshComponent centred on position with a doorway through it along x,
-    /// the shape the editor's Doorway tool makes: the opening stands on the wall's base, midway along y. The user can
-    /// undo this. Returns the new object's id.
+    /// the shape the editor's Doorway tool makes: the opening stands on the wall's base, midway along y. As made, the
+    /// faces are the -x side's pieces (four, and the head's: one, or with an arch archSegments + 1), the same on the +x
+    /// side, two on each end, three on top, two underneath, then RevealFaces: the -y and +y jambs and the head, one face
+    /// or one an arch segment, looking into the opening. The user can undo this. Returns the new object's id, Opening,
+    /// the world axis-aligned bounds (Mins, Maxs) of the opening's box: exact when the doorway is turned in steps of 90
+    /// degrees, larger and taking in wall at other angles; with an arch it runs to the apex at full width - for
+    /// player_fits, a door or a frame. And RevealFaces, to paint or trim the reveal with mesh_set_face_material.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the wall's centre as 'x,y,z'.</param>
@@ -60,11 +77,12 @@ public static class MeshShapeTools
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
+    /// <param name="textureOffset">Where the texture starts, as 'u,v' in texels, on every face. Empty is 0,0: the world origin, so neighbours line up.</param>
     [McpTool( "mesh_create_doorway" )]
     public static object CreateDoorway( string name = "Doorway", string position = "", string size = "", float doorWidth = 56f, float doorHeight = 112f,
         float archHeight = 0f, [Sandbox.Range( 2, 32 )] int archSegments = 8, string material = DefaultMaterial, string parent = "",
         string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
-        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "", string textureOffset = "" )
     {
         // Below this the engine's builder clamps the opening, or builds nothing, without a word
         const float least = 0.1f;
@@ -82,7 +100,17 @@ public static class MeshShapeTools
             throw new Exception( $"archHeight {archHeight} is part of the opening's height - keep it 0 to {doorHeight - least}" );
 
         var builder = new DoorwayPrimitive { DoorWidth = doorWidth, DoorHeight = doorHeight, ArchHeight = archHeight, ArchSegments = archSegments, AlignToCamera = false };
-        return FromPrimitive( builder, s, name, position, material, parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) );
+        var made = FromPrimitive( builder, s, name, position, material, parent, new( angles, textureScale, textureAlong, smoothing, collision, color, textureOffset ) );
+
+        // The builder adds the jambs and then the head (one face, or one an arch segment) last
+        var opening = BBox.FromPositionAndSize( new Vector3( 0, 0, doorHeight / 2 - s.z / 2 ), new Vector3( s.x, doorWidth, doorHeight ) );
+        var corners = opening.Corners.Select( c => made.WorldTransform.PointToWorld( c ) ).ToArray();
+        var faces = made.Mesh.FaceHandles.Select( f => f.Index ).ToArray();
+        var result = Created( made );
+        var box = BBox.FromPoints( corners );
+        result["Opening"] = new { box.Mins, box.Maxs };
+        result["RevealFaces"] = faces[^(2 + (archHeight > 0 ? archSegments : 1))..];
+        return result;
     }
 
     /// <summary>
@@ -103,11 +131,12 @@ public static class MeshShapeTools
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
+    /// <param name="textureOffset">Where the texture starts, as 'u,v' in texels, on every face. Empty is 0,0: the world origin, so neighbours line up.</param>
     [McpTool( "mesh_create_sphere" )]
     public static object CreateSphere( string name = "Sphere", string position = "", string size = "",
         [Sandbox.Range( 3, 64 )] int segments = 16, [Sandbox.Range( 2, 32 )] int rings = 8, string material = DefaultMaterial, string parent = "",
         string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
-        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "", string textureOffset = "" )
     {
         var h = Half( size );
 
@@ -134,8 +163,10 @@ public static class MeshShapeTools
             faces.Add( [1, At( rings - 2, i + 1 ), At( rings - 2, i )] );
         }
 
-        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) ) );
+        return Created( Create( name, position, material, vertices.ToArray(), faces.ToArray(), parent, new( angles, textureScale, textureAlong, smoothing, collision, color, textureOffset ) ) );
     }
+
+    const int MaxPoints = 4096;
 
     /// <summary>
     /// Create a game object with a MeshComponent from your own points and faces, for a shape the other mesh_create tools
@@ -148,7 +179,8 @@ public static class MeshShapeTools
     /// vertex no face uses, two vertices at one point, an edge
     /// on more than two faces, and two faces running a shared edge the same way (one is wound backwards). A face the engine
     /// can't join on is refused too, with nothing left behind. Returns what the other creates return, plus OpenEdges: edges
-    /// with a face on one side only, 0 for a closed shape. The user can undo this.
+    /// with a face on one side only, 0 for a closed shape, and OpenEdgeIndices (the first 64; OpenEdgeIndicesTotal counts
+    /// them all) for mesh_thicken_faces, mesh_extend_edges or mesh_bridge_edges. The user can undo this.
     /// </summary>
     /// <param name="vertices">Corner positions as 'x,y,z', local to the object.</param>
     /// <param name="faces">Each face as a list of vertex indices, counter-clockwise seen from the side it faces, e.g. [[0,1,2,3],[3,2,5,4]].</param>
@@ -162,12 +194,11 @@ public static class MeshShapeTools
     /// <param name="smoothing">Shade edges smooth up to this angle in degrees, 0 to 180. About 5 keeps the flat faces beside a rounded bevel flat.</param>
     /// <param name="collision">Mesh, as the editor's block tool; Hull, Sphere or Capsule fit a simpler shape (a hull closes doorways and arches); None for decoration: traces and bodies pass through it, and it is left out of the navmesh and of the collision scenecompile_run welds.</param>
     /// <param name="color">Tint of the whole mesh as 'r,g,b,a' (0-1 floats), '#rrggbb' or a name like 'red'. Empty is white, no tint.</param>
-    const int MaxPoints = 4096;
-
+    /// <param name="textureOffset">Where the texture starts, as 'u,v' in texels, on every face. Empty is 0,0: the world origin, so neighbours line up.</param>
     [McpTool( "mesh_create" )]
     public static object CreateFromPoints( string[] vertices, int[][] faces, string name = "Mesh", string position = "", string material = DefaultMaterial,
         string parent = "", string angles = "", float textureScale = 0.25f, TextureAlong textureAlong = TextureAlong.Default, float smoothing = 40f,
-        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "" )
+        MeshComponent.CollisionType collision = MeshComponent.CollisionType.Mesh, string color = "", string textureOffset = "" )
     {
         var points = (vertices ?? []).Select( ( v, i ) => McpHelpers.Point( $"vertices[{i}]", v ) ).ToArray();
         foreach ( var p in points ) RequireFinite( "vertices", p.x, p.y, p.z );
@@ -210,18 +241,21 @@ public static class MeshShapeTools
         var unused = Enumerable.Range( 0, points.Length ).Except( faces.SelectMany( face => face ) ).ToArray();
         if ( unused.Length > 0 ) throw new Exception( $"Vertex {unused[0]} is in no face - a loose point would stretch the mesh's bounds; leave it out" );
 
-        var made = Create( name, position, material, points, faces, parent, new( angles, textureScale, textureAlong, smoothing, collision, color ) );
-        var go = made.GameObject;
-        return new { go.Id, go.Name, Parent = McpHelpers.ParentOf( go ), Position = go.WorldPosition, Mesh = Counts( made.Mesh ),
-            OpenEdges = Edges( made.Mesh ).Count( made.Mesh.IsEdgeOpen ) };
+        var made = Create( name, position, material, points, faces, parent, new( angles, textureScale, textureAlong, smoothing, collision, color, textureOffset ) );
+        var open = Edges( made.Mesh ).Where( made.Mesh.IsEdgeOpen ).Select( e => e.Index ).ToArray();
+        var result = Created( made );
+        result["OpenEdges"] = open.Length;
+        result["OpenEdgeIndices"] = Capped( open );
+        result["OpenEdgeIndicesTotal"] = open.Length;
+        return result;
     }
 
-    static object FromPrimitive( PrimitiveBuilder builder, Vector3 size, string name, string position, string material, string parent, CreateOptions options )
+    static MeshComponent FromPrimitive( PrimitiveBuilder builder, Vector3 size, string name, string position, string material, string parent, CreateOptions options )
     {
         var built = new PrimitiveBuilder.PolygonMesh();
         builder.SetFromBox( BBox.FromPositionAndSize( Vector3.Zero, size ) );
         builder.Build( built );
 
-        return Created( Create( name, position, material, built.Vertices.ToArray(), built.Faces.Select( f => f.Indices.ToArray() ).ToArray(), parent, options ) );
+        return Create( name, position, material, built.Vertices.ToArray(), built.Faces.Select( f => f.Indices.ToArray() ).ToArray(), parent, options );
     }
 }
