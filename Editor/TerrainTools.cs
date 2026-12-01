@@ -97,10 +97,12 @@ public static class TerrainTools
     }
 
     /// <summary>
-    /// The terrain height at a world position, read between the four heightmap texels round it as the drawn and
-    /// colliding surface runs, so it matches a trace down. Height is above the terrain's own base; SurfaceZ is the
+    /// The terrain height at a world position, read bilinearly between the centres of the four heightmap texels round
+    /// it. A trace down meets the same height where those four lie in one plane; on a twisted square the collider's
+    /// two triangles differ from it a little, and in the outer half texel by the terrain's edge, where the collider
+    /// doesn't reach, it gives the edge texels' height. Height is above the terrain's own base; SurfaceZ is the
     /// world Z of the surface there. Texel is the one under the position; IsHole says that texel is cut out, so
-    /// nothing stands on it there.
+    /// nothing stands on it there, though Height is still read.
     /// </summary>
     /// <param name="position">World position as 'x,y,z'. Only x and y matter.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>

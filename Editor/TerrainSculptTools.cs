@@ -245,8 +245,10 @@ public static class TerrainSculptTools
     /// Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or
     /// Plateau, or a Ridge or Valley line turned by angle. Hill, Crater, Ridge and Valley fade to zero over
     /// the outer fifth of the radius, and Mesa and Plateau round both ends of their slope, so no shape ends in a step or
-    /// crease at its edge. Add raises by the shape, Subtract lowers by it, Set moves heights toward height by the shape:
-    /// its peak becomes height and its rim keeps the ground that was there. The user can undo this. TexelsChanged counts texels whose height changed; Bounds is
+    /// crease at its edge. Add raises by the shape, Subtract lowers by it, Set moves heights toward it by how much of
+    /// the shape is there, so its rim keeps the ground: the top of a Hill, Mesa, Plateau or Ridge becomes height, and
+    /// the dip of a Crater or Valley moves toward minus height, so its deepest part reaches the terrain's floor (0) -
+    /// for a dip of height use Subtract. The user can undo this. TexelsChanged counts texels whose height changed; Bounds is
     /// the world box it could change (after it see terrain_set_height for what to rebuild). Check with terrain_get_height_region.
     /// </summary>
     /// <param name="position">Centre of the stamp as 'x,y,z'.</param>
