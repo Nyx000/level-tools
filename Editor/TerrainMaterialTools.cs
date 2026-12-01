@@ -38,7 +38,7 @@ public static class TerrainMaterialTools
             RequireRoom( materials.Count );
             materials.Add( material );
             index = materials.Count - 1;
-            terrain.UpdateMaterialsBuffer();
+            MaterialsChanged( terrain );
             AddUndo( session, terrain, "Add Terrain Material", t => t.Storage.Materials.Remove( material ), t => t.Storage.Materials.Add( material ) );
         }
 
@@ -63,10 +63,12 @@ public static class TerrainMaterialTools
     }
 
     /// <summary>
-    /// Remove a material from a terrain's list. Later materials move down one index, and texels painted with
-    /// them are renumbered to match in the same undo step, so they still show the same material (TexelsRemapped
-    /// counts them). Texels painted with the removed material now show the one that takes its index - repaint
-    /// them with terrain_paint_material first. The user can undo this.
+    /// Remove a material from a terrain's list. Later materials move down one index, and texels holding them as base
+    /// or overlay are renumbered to match in the same undo step, so they still show the same material, with their
+    /// blend and holes kept. TexelsRemapped counts the texels renumbered, those whose overlay is a later material
+    /// at blend 0 included. Texels painted with the removed material now show the one that takes its index, or
+    /// nothing if it was the last - repaint them with terrain_paint_material first. Traces report the surfaces of
+    /// the new list. The user can undo this.
     /// </summary>
     /// <param name="material">The material's index, name or asset path, as terrain_get_info lists them.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
@@ -89,9 +91,9 @@ public static class TerrainMaterialTools
             (left, right, top, bottom) = (Math.Min( left, i % res ), Math.Max( right, i % res ), Math.Min( top, i / res ), Math.Max( bottom, i / res ));
         }
 
-        Action<Terrain> take = t => { t.Storage.Materials.RemoveAt( index ); t.UpdateMaterialsBuffer(); };
-        Action<Terrain> put = t => { t.Storage.Materials.Insert( index, removed ); t.UpdateMaterialsBuffer(); };
+        Action<Terrain> take = t => t.Storage.Materials.RemoveAt( index ), put = t => t.Storage.Materials.Insert( index, removed );
         take( terrain );
+        MaterialsChanged( terrain );
 
         var remapped = 0;
         if ( right < 0 )
@@ -107,7 +109,7 @@ public static class TerrainMaterialTools
                         control[y * res + x] = (m with { BaseTextureId = Down( m.BaseTextureId ), OverlayTextureId = Down( m.OverlayTextureId ) }).Packed;
                         remapped++;
                     }
-            }, put, take );
+            }, t => { put( t ); MaterialsChanged( t ); }, t => { take( t ); MaterialsChanged( t ); } );
 
         return new { Id = terrain.GameObject.Id, RemovedIndex = index, RemovedName = removed?.ResourceName, MaterialCount = terrain.Storage.Materials.Count,
             TexelsRemapped = remapped };
@@ -399,7 +401,7 @@ public static class TerrainMaterialTools
         Action<Terrain> add = null, remove = null;
         if ( adding is not null )
         {
-            (add, remove) = (t => { t.Storage.Materials.Add( adding ); t.UpdateMaterialsBuffer(); }, t => { t.Storage.Materials.Remove( adding ); t.UpdateMaterialsBuffer(); });
+            (add, remove) = (t => { t.Storage.Materials.Add( adding ); MaterialsChanged( t ); }, t => { t.Storage.Materials.Remove( adding ); MaterialsChanged( t ); });
             add( terrain );
         }
 
@@ -547,10 +549,18 @@ public static class TerrainMaterialTools
                 return;
 
             change( target );
-            target.UpdateMaterialsBuffer();
+            MaterialsChanged( target );
         };
 
         session.AddUndo( name, Apply( undo ), Apply( redo ) );
         session.HasUnsavedChanges = true;
+    }
+
+    // The collider looks up each material index's surface only when it is built, so a changed list rebuilds it; the
+    // EnableCollision setter is the engine's public way to do that
+    static void MaterialsChanged( Terrain terrain )
+    {
+        terrain.UpdateMaterialsBuffer();
+        terrain.EnableCollision = terrain.EnableCollision;
     }
 }

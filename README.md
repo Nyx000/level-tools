@@ -44,7 +44,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `terrain_noise` | Fill the heightmap with fractal Perlin noise, all of it or a soft-edged circle; returns the world Bounds it could change. | yes |
 | `terrain_paint_material` | Paint one material over a circle or along a stroke, fading out at the rim or hard-edged, or only where the ground is steep enough or level enough, or high or low enough (heights above the terrain's base); a polyline of points in one step; a .tmat not yet listed is added in the same undo. | yes |
 | `terrain_regenerate_clutter` | Regenerate the objects a ClutterComponent scatters; what a .clutter holds, and that disabling the component erases its scatter. | no |
-| `terrain_remove_material` | Remove a material from a terrain's list; texels painted with later materials are renumbered so they still show them. | yes |
+| `terrain_remove_material` | Remove a material from a terrain's list; texels painted with later materials are renumbered so they still show them, and traces report the new list's surfaces. | yes |
 | `terrain_set_height` | Sculpt a circle of the heightmap, or a stroke along a line for stream beds, roads and trenches, meeting the ground with no crease; a level pad with a soft edge, or a bed that falls along its length; a polyline of points with a height at each, joints as deep as the legs; returns the world Bounds it could change. | yes |
 | `terrain_set_hole` | Cut a hole through the terrain over a circle, or along a stroke, or fill one back in; returns its centre, radius and box and, on request, the rim of the whole hole as surface points, counter-clockwise. | yes |
 | `terrain_stamp` | Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or Plateau, or a Ridge or Valley line turned by angle, each meeting the ground with no step; Set keeps the ground at the rim; returns the world Bounds it could change. | yes |
@@ -162,6 +162,7 @@ Each line: what changed, and how to get the 1.0 result.
 - `terrain_stamp` mode `Set` moves heights toward `height` by the shape, so the rim keeps the ground (was heights set to the shape, the rim dropped to height 0). Over ground at height 0 the result is the same as before; for the old result elsewhere, first `terrain_set_height` mode `Set`, `height=0`, `falloff="None"` over the same circle.
 - `terrain_get_height` reads between the four texels round the position (was the texel under it, up to half a texel's climb off). Read `terrain_get_height_region`, which still gives texel values.
 - `terrain_remove_material` renumbers texels painted with later materials, in the same undo step (was: they showed the next material in the list). No argument restores it: those texels showed the wrong material.
+- `terrain_add_material`, `terrain_remove_material` and a paint that adds a material rebuild the terrain's collider, so traces report each material's surface (was: the surfaces of the list the collider was built with, until the scene reloaded). No argument restores it.
 
 ## Licence
 
