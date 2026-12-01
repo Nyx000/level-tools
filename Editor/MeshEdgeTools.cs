@@ -55,6 +55,13 @@ public static class MeshEdgeTools
 
             mesh.ComputeFaceTextureParametersFromCoordinates( added );
             WrapBevel( mesh, sides, added );
+
+            // With one segment the engine gives the corner triangles where a bevel stops no material, so they draw
+            // as the default grey: each takes its bevel's, or failing that a neighbour's
+            foreach ( var face in added.Where( f => mesh.GetFaceMaterial( f ) is null ) )
+                if ( Neighbours( mesh, face ).OrderByDescending( added.Contains ).Select( mesh.GetFaceMaterial ).FirstOrDefault( m => m is not null ) is { } material )
+                    mesh.SetFaceMaterial( face, material );
+
             component.SmoothingAngle = smoothing ?? component.SmoothingAngle;
             return true;
         }, ok => ok );
