@@ -142,7 +142,7 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `player_drive` | In play, drive the game's own PlayerController along a route at walk or run speed and report whether it arrives and what stopped it, and its path when asked; its controls, position, angles and velocity are put back. | no (play mode) |
+| `player_drive` | In play, drive the game's own PlayerController along a route at walk or run speed and report whether it arrives, sticks or runs out of time and what stopped it, and its path when asked; its controls, position, angles and velocity are put back. | no (play mode) |
 | `player_fits` | Whether the player's body fits at a spot or along a line on flat ground, standing or ducked, over one step, and what stops it; with no position, only the player's size, step height, walkable slope, speeds and tags. | read only |
 | `player_press` | In play, hold an input action such as use or jump for a moment, aiming the player's eyes at a target first, and report what took the press or why nothing did; the action is let go and the eyes put back. | no (play mode) |
 
