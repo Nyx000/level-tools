@@ -80,10 +80,10 @@ public static class PlayerTools
     /// Places it at from, lets it settle, then walks or runs it straight at each point of to in turn with the engine's
     /// own movement; it doesn't jump, duck or climb ladders. Takes real time. Ends when it arrives (within 8 units
     /// sideways and a step up or down), moves under 2 units in half a second, or runs out of timeout; Outcome says
-    /// which: Arrived, Stuck or Timeout. The controls,
-    /// position, angles and velocity are put back afterwards; what it set off on the way (triggers, pickups, damage) is
-    /// not. StoppedBy is what is ahead of it when it didn't arrive, null when nothing is. With path, Path has its
-    /// position every 0.25 s, spaced wider on a long drive to stay within 64; without, it is null.
+    /// which: Arrived, Stuck or Timeout. The controls, position, angles and velocity are put back afterwards; what it
+    /// set off on the way (triggers, pickups, damage) is not. StoppedBy is what is ahead of it when it didn't arrive,
+    /// null when nothing is. With path, Path has its position every 0.25 s, spaced wider on a long drive to stay within
+    /// 64; without, it is null.
     /// </summary>
     /// <param name="from">Where the feet start as 'x,y,z', on or just above the ground.</param>
     /// <param name="to">Points to reach in order, each 'x,y,z' at foot height.</param>

@@ -243,16 +243,15 @@ public static class TerrainMaterialTools
     /// outermost texels, and the stepped edge runs up to half a texel past that - size a lining to Radius plus
     /// TexelSize / 2, or fit it to Rim. Bounds is the box it was cut in. With to it cuts along a stroke. With points it
     /// cuts along a polyline in place of position and to, in one step and one undo; Centre and Radius are then those of
-    /// its first leg on the terrain. With rim, Rim
-    /// is the outline of the whole hole the cut joined, earlier holes included: world 'x,y,z' points at texel corners
-    /// with z on the surface, in order counter-clockwise seen from above the terrain, at most 256
-    /// (evenly thinned; RimTotal is the full count); fit a lining, frame or tunnel mouth to it. The rim is the hole
-    /// as drawn; the engine's collider cuts it half a texel toward +x and +y, so leave that much overlap. Where the hole
-    /// reaches the terrain's edge the loop runs along the edge, and RimOpen lists the indices whose stretch to the
-    /// next point is that open edge. A stroke or polyline over two separate holes returns the rim of the one with a
-    /// texel nearest its line. Painted materials are kept. The user can undo this. TexelsChanged counts
-    /// texels that weren't already as asked. On a 4096 to 8192 terrain each call stages a whole-map upload, so call
-    /// terrain writes one at a time, never many in one call_tools batch, which has run the editor out of memory.
+    /// its first leg on the terrain. With rim, Rim is the outline of the whole hole the cut joined, earlier holes
+    /// included: world 'x,y,z' points at texel corners with z on the surface, in order counter-clockwise seen from above
+    /// the terrain, at most 256 (evenly thinned; RimTotal is the full count); fit a lining, frame or tunnel mouth to it.
+    /// The rim is the hole as drawn; the engine's collider cuts it half a texel toward +x and +y, so leave that much
+    /// overlap. Where the hole reaches the terrain's edge the loop runs along the edge, and RimOpen lists the indices
+    /// whose stretch to the next point is that open edge. A stroke or polyline over two separate holes returns the rim
+    /// of the one with a texel nearest its line. Painted materials are kept. The user can undo this. TexelsChanged
+    /// counts texels that weren't already as asked. On a 4096 to 8192 terrain each call stages a whole-map upload, so
+    /// call terrain writes one at a time, never many in one call_tools batch, which has run the editor out of memory.
     /// </summary>
     /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts. Leave empty when giving points.</param>
     /// <param name="radius">Brush radius in units.</param>
