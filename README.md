@@ -46,8 +46,10 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `terrain_regenerate_clutter` | Regenerate the objects a ClutterComponent scatters; what a .clutter holds, and that disabling the component erases its scatter. | no |
 | `terrain_remove_material` | Remove a material from a terrain's list; texels painted with later materials are renumbered so they still show them, and traces report the new list's surfaces. | yes |
 | `terrain_set_height` | Sculpt a circle of the heightmap, or a stroke along a line for stream beds, roads and trenches, meeting the ground with no crease; a level pad with a soft edge, or a bed that falls along its length; a polyline of points with a height at each, joints as deep as the legs; returns the world Bounds it could change. | yes |
-| `terrain_set_hole` | Cut a hole through the terrain over a circle, or along a stroke, or fill one back in; returns its centre, radius and box and, on request, the rim of the whole hole as surface points, counter-clockwise. | yes |
+| `terrain_set_hole` | Cut a hole through the terrain over a circle, or along a stroke, or fill one back in; a polyline of points in one step; returns its centre, radius and box and, on request, the rim of the whole hole as surface points, counter-clockwise. | yes |
 | `terrain_stamp` | Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or Plateau, or a Ridge or Valley line turned by angle, each meeting the ground with no step; Set keeps the ground at the rim, tops reach the height, Crater and Valley dips the terrain's floor; returns the world Bounds it could change. | yes |
+
+On a 4096 to 8192 terrain every terrain write stages an upload of the whole map, and a few dozen in one `call_tools` batch have run the editor out of memory. Call them one at a time there.
 
 ### Mesh
 
