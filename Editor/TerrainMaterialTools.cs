@@ -52,7 +52,8 @@ public static class TerrainMaterialTools
         var material = ResourceLibrary.Get<TerrainMaterial>( materialPath )
             ?? throw new Exception( $"No terrain material at '{materialPath}' - asset_search with type 'tmat' lists them" );
 
-        return material.BCRTexture is not null ? material
+        // Since 26.12.08 a stub's texture is the engine's error texture, not null
+        return material.BCRTexture is { IsError: false } ? material
             : throw new Exception( $"'{materialPath}' has no textures (a compiled stub), so it paints as the error checker - pick another with asset_search and type 'tmat', or if it's your own, compile it first" );
     }
 
