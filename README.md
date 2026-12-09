@@ -20,7 +20,7 @@ Library tools are not listed in the MCP `tools/list`, so an agent reaches them t
 
 ## Tested engine build
 
-**26.11.24a.** Each engine release can change the APIs these tools use. If an update breaks the library's compile, the whole project stops hotloading until the library is updated or removed, so check this line before updating the engine on a project you care about.
+**26.12.08a.** Each engine release can change the APIs these tools use. If an update breaks the library's compile, the whole project stops hotloading until the library is updated or removed, so check this line before updating the engine on a project you care about.
 
 ## Tools
 
