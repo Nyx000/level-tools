@@ -89,11 +89,11 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | Tool | What it does | Undo |
 |---|---|---|
 | `navmesh_create_agent` | Add a NavMeshAgent - to an existing game object when id is given, otherwise to a new one. | yes |
-| `navmesh_create_area` | Create a game object with a NavMeshArea - a box volume that blocks the navmesh (the default) or marks it with an area definition. | yes |
+| `navmesh_create_area` | Create a game object with a NavMeshArea - a box volume that blocks the navmesh (the default) or marks it with an area definition. A blocker removes exactly its box; an optional margin keeps agents a wall's distance from it. | yes |
 | `navmesh_create_link` | Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder between two points near the navmesh; warns about an end that won't connect to it. | yes |
-| `navmesh_generate` | Build the active scene's whole navmesh from its static and keyframed colliders and wait for it to finish. | no |
+| `navmesh_generate` | Build the active scene's whole navmesh from its static and keyframed colliders, leaving out bodies tagged `nonav` by default, and wait for it to finish. | no |
 | `navmesh_generate_tile` | Queue navmesh tiles for rebuilding over the next frames - the tile at a position, or every tile overlapping a box. | no |
-| `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included; lists the agents, and the links with their type and ends. | read only |
+| `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included, and the body tags generation leaves out or keeps; lists the agents, and the links with their type and ends. | read only |
 | `navmesh_query_path` | Find a path across the active scene's navmesh between two points, as an agent would walk it. | read only |
 | `navmesh_sample_grid` | Where the active scene's navmesh is, sampled on an evenly spaced grid: the navmesh's height at each point, or null where there is none. | read only |
 | `navmesh_set_agent` | Set the agent the active scene's navmesh is built for: height, radius, step, slope, and the drops and jumps of generated links; returns them before and after. Needs `navmesh_generate` to take effect. | yes |
@@ -148,8 +148,12 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `import_material` | Write and compile a material from images or numbers: colour, normal, roughness, metalness, emission, translucency or cut-out, tint, texture scale, world size and two-sided drawing. For any shader, with its own features and inputs set by name (glass, blends, yours). Returns once its colour texture loads. | no (writes the material file) |
+| `import_material` | Write and compile a material from images or numbers: colour, normal, roughness, metalness, emission, translucency or cut-out, tint, texture scale, world size and two-sided drawing. For any shader, with its own features and inputs set by name (glass, blends, your own Slang shaders; an old-format shader works only if the engine can convert it, and the tool says why when it can't). Returns once its colour texture loads. | no (writes the material file) |
 | `import_model` | Write and compile a model from an FBX, OBJ or DMX file, with scale, hull or mesh collision, materials and LODs, and read back its size, triangles and unmapped materials. | no (writes the model file) |
+
+## Building outside the editor
+
+The editor compiles the library as shipped. The IDE project file the engine generates leaves out two references the library needs, so for `dotnet build` or tests add `<Reference Include=".../bin/managed/Borealis.Slang.dll"/>` and the same for `Borealis.Source2.dll` to `Editor/*.csproj`, and add them again after each regeneration.
 
 ## Changed since 1.0
 
