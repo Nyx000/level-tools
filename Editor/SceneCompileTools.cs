@@ -151,8 +151,10 @@ public static class SceneCompileTools
                 case Prop prop:
                     if ( prop.IsStatic ) continue;
                     return "has a Prop whose own IsStatic is off";
+#pragma warning disable CS0612 // old scenes still carry the obsolete particle system, and it moves
                 case Rigidbody or ModelPhysics or SkinnedModelRenderer or CharacterController or PlayerController or NavMeshAgent
                     or ParticleEffect or ParticleEmitter or ParticleController or ParticleRenderer or LegacyParticleSystem:
+#pragma warning restore CS0612
                     return $"has a {c.GetType().Name}";
                 case MissingComponent:
                     return "has a component whose code is missing";
@@ -176,7 +178,7 @@ public static class SceneCompileTools
     /// Statistics, and Error when it failed; "Nothing to compile" is a Status, not Done. It can take minutes, and while
     /// it bakes the editor may not answer other calls; playing or switching scene cancels it, and an edit fails it. Skipped lists active meshes and props only, the first 100 with the count beside.
     /// </summary>
-    /// <param name="stages">Stages to run; empty runs all. The engine's are "Indirect Lighting", "Envmaps", "Navigation mesh" and "Geometry and collision"; dryRun lists the ones this scene has, with their jobs. One with 0 jobs has nothing to run.</param>
+    /// <param name="stages">Stages to run; empty runs all. The engine's are "Indirect Lighting", "Envmaps", "Lightmap", "Navigation mesh" and "Geometry and collision"; dryRun lists the ones this scene has, with their jobs. One with 0 jobs has nothing to run.</param>
     /// <param name="clean">Delete everything the scene's earlier compiles and bakes wrote and rebuild all of it. Takes no stages.</param>
     /// <param name="dryRun">True changes nothing and returns Compiled (the welded geometry is current), CanCompile, Why not, Stages with their jobs, the meshes and props that would be welded, and Skipped.</param>
     [McpTool( "scenecompile_run" )]
