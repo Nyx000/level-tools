@@ -190,13 +190,22 @@ public static class MeshSurfaceTools
             .Select( m => (Name: m?.ResourcePath ?? "(no material, renders the default dev material)", Problem: problem( m )) )
             .Where( x => x.Problem is not null ).Select( x => $"Faces with {x.Name}: {x.Problem}" ).ToArray();
 
+        // On 26.12.08a the engine's in-place paint update never reaches the screen (the drawn model keeps its own copy
+        // of the vertex buffers), so the mesh is rebuilt whole: setting an edge's own smoothing marks it changed and
+        // nothing else. A whole rebuild also forgets where a baked lightmap sits in the atlas; the shape is unchanged,
+        // so the place is given back. Drop both when painting draws again.
+        var atlas = component.LightmapOffset;
         Edit( session, component, undoName, m =>
         {
             foreach ( var corner in corners.SelectMany( c => c ) )
                 paint( m, corner );
 
+            var touched = corners[0][0];
+            m.SetEdgeSmoothing( touched, m.GetEdgeSmoothing( touched ) );
             return 0;
         } );
+        if ( atlas is not null )
+            component.LightmapOffset = atlas;
 
         var response = new Dictionary<string, object>
         {
