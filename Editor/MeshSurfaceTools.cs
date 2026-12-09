@@ -193,7 +193,7 @@ public static class MeshSurfaceTools
         // On 26.12.08a the engine's in-place paint update never reaches the screen (the drawn model keeps its own copy
         // of the vertex buffers), so the mesh is rebuilt whole: setting an edge's own smoothing marks it changed and
         // nothing else. A whole rebuild also forgets where a baked lightmap sits in the atlas; the shape is unchanged,
-        // so the place is given back. Drop both when painting draws again.
+        // so the place is given back, inside the undo step so a redo keeps it too. Drop both when painting draws again.
         var atlas = component.LightmapOffset;
         Edit( session, component, undoName, m =>
         {
@@ -203,9 +203,11 @@ public static class MeshSurfaceTools
             var touched = corners[0][0];
             m.SetEdgeSmoothing( touched, m.GetEdgeSmoothing( touched ) );
             return 0;
+        }, rebuilt: () =>
+        {
+            if ( atlas is not null )
+                component.LightmapOffset = atlas;
         } );
-        if ( atlas is not null )
-            component.LightmapOffset = atlas;
 
         var response = new Dictionary<string, object>
         {

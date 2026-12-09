@@ -53,7 +53,7 @@ internal static class MeshEdit
     /// threw) it throws instead, saying the mesh may be partly changed. Refuse predictable failures
     /// before calling this, so they never touch the undo history.
     /// </summary>
-    internal static T Edit<T>( SceneEditorSession session, MeshComponent component, string undoName, Func<PolygonMesh, T> edit, Func<T, bool> succeeded = null )
+    internal static T Edit<T>( SceneEditorSession session, MeshComponent component, string undoName, Func<PolygonMesh, T> edit, Func<T, bool> succeeded = null, Action rebuilt = null )
     {
         var history = session.UndoSystem;
         history.Back.TryPeek( out var before );
@@ -68,6 +68,7 @@ internal static class MeshEdit
 
             result = edit( component.Mesh );
             component.RebuildMesh();
+            rebuilt?.Invoke();
         }
         catch ( Exception e )
         {
