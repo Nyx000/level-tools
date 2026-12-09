@@ -25,7 +25,10 @@
       "TreatWarningsAsErrors": false,
       "Nullables": false,
       "ReleaseMode": "Release",
-      "AssemblyReferences": [],
+      "AssemblyReferences": [
+        "Borealis.Slang",
+        "Borealis.Source2"
+      ],
       "ReplacementDirectives": {
         ".Server.cs": "SERVER"
       },
