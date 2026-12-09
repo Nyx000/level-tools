@@ -17,7 +17,6 @@ public static class NavmeshTools
 {
     // Each search runs on the editor thread, and height alone would set how many there are
     const int MaxGridSearches = 65536;
-    const int MaxStaleTiles = 65536;
 
     /// <summary>
     /// Add a NavMeshAgent - to an existing game object when id is given, otherwise to a new one. Unset
@@ -71,7 +70,8 @@ public static class NavmeshTools
 
     /// <summary>
     /// Create a game object with a NavMeshArea - a box volume that blocks the navmesh (the default) or
-    /// marks it with an area definition, such as a higher cost to cross. A navmesh that is already built
+    /// marks it with an area definition, such as a higher cost to cross. A blocker removes exactly its box, so agents
+    /// walk right up to it unless margin is given. A navmesh that is already built
     /// takes the area in by itself over the next frames, without navmesh_generate: it compares its areas
     /// every update and rebuilds the tiles under a changed one. The user can undo this. Returns the new
     /// object's id.
@@ -80,15 +80,18 @@ public static class NavmeshTools
     /// <param name="scale">World scale of the object as 'x,y,z'. The area's box is 100 units a side, so '2,2,1' covers 200x200x100; each above 0.</param>
     /// <param name="isBlocker">True stops navmesh generation inside the box entirely. Unset means true without an area and false with one; false needs an area.</param>
     /// <param name="area">Area definition (.navarea) path to mark the box with, from asset_search with type 'navarea', e.g. 'navigation/thin_ice.navarea'. Empty leaves none.</param>
+    /// <param name="margin">How far beyond the box the area reaches sideways, in world units, 0 to 64. Default 0, exactly the box. Give a blocker the agent radius to keep agents a wall's distance from it.</param>
     /// <param name="name">Name for the new object.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent.</param>
     [McpTool( "navmesh_create_area" )]
-    public static object CreateArea( string position = "", string scale = "", bool? isBlocker = null, string name = "NavMesh Area", string parent = "", string area = "" )
+    public static object CreateArea( string position = "", string scale = "", bool? isBlocker = null, string name = "NavMesh Area", string parent = "", string area = "", float? margin = null )
     {
         var at = OptionalPoint( "position", position, "the origin" ) ?? Vector3.Zero;
         var size = OptionalPoint( "scale", scale, "1,1,1" );
         RequireFinite( "position", at.x, at.y, at.z );
         RequirePositive( "scale", size ?? Vector3.One );
+        if ( margin is { } m && !(m >= 0 && m <= 64) )
+            throw new Exception( $"margin {m} is outside 0 to 64 world units - the agent radius keeps agents a wall's distance from a blocker" );
         // Resolved before anything is created, so a refused area leaves no object or undo step behind
         var definition = string.IsNullOrWhiteSpace( area ) ? null : AreaDefinitionAt( area );
         if ( definition is not null && isBlocker == true )
@@ -106,8 +109,9 @@ public static class NavmeshTools
         var component = go.Components.Create<NavMeshArea>();
         component.IsBlocker = isBlocker ?? definition is null;
         component.Area = definition;
+        component.Margin = margin ?? 0;
 
-        return new { Id = go.Id, Name = go.Name, Parent = ParentOf( go ), Position = go.WorldPosition, IsBlocker = component.IsBlocker, Area = definition?.ResourcePath };
+        return new { Id = go.Id, Name = go.Name, Parent = ParentOf( go ), Position = go.WorldPosition, IsBlocker = component.IsBlocker, Area = definition?.ResourcePath, component.Margin };
     }
 
     private static NavMeshAreaDefinition AreaDefinitionAt( string path )
@@ -260,7 +264,8 @@ public static class NavmeshTools
     }
 
     /// <summary>
-    /// Build the active scene's whole navmesh from its static and keyframed colliders and wait for it to
+    /// Build the active scene's whole navmesh from its static and keyframed colliders, leaving out bodies with a tag
+    /// in the scene's ExcludedBodies ('nonav' by default; navmesh_get_status lists them), and wait for it to
     /// finish. Turns the scene's navmesh on if it was off and marks the scene unsaved, since that setting saves with it. Not
     /// undoable; a rebuild replaces the previous mesh. Saving the scene in the editor bakes it to
     /// navmesh/baked.navdata in the scene's folder, so it loads without rebuilding. A hollow closed block taller
@@ -279,15 +284,6 @@ public static class NavmeshTools
 
         var timer = Stopwatch.StartNew();
         var wasEnabled = navMesh.IsEnabled;
-
-        // Generate builds the tiles in the bounds it computes and leaves all others as they were. UnloadTiles clamps to
-        // the bounds known now, and tiles from earlier, larger ones only show up in a query
-        if ( wasEnabled )
-        {
-            navMesh.UnloadTiles( navMesh.Bounds );
-            for ( var i = 0; i < MaxStaleTiles && navMesh.GetRandomPoint() is { } stale; i++ )
-                navMesh.UnloadTile( stale );
-        }
 
         // Generate computes Bounds synchronously before its first await, so they are read here on the main thread
         var generating = navMesh.Generate( scene.PhysicsWorld );
@@ -443,7 +439,7 @@ public static class NavmeshTools
     /// <summary>
     /// The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred
     /// generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink
-    /// counts, disabled components included. Lists the agents with their game object ids and whether each
+    /// counts, disabled components included, and the body tags generation leaves out (ExcludedBodies) or keeps only (IncludedBodies, empty for all). Lists the agents with their game object ids and whether each
     /// is enabled, and the links with their game object ids, whether each is enabled, Type (null for a plain link) and world Start and End.
     /// </summary>
     /// <param name="limit">How many agents, and how many links, to list. Default 100, max 1000. AgentCount and LinkCount are always the full counts.</param>
@@ -471,6 +467,8 @@ public static class NavmeshTools
             navMesh.AgentMaxJumpDistance,
             navMesh.AgentMaxJumpHeight,
             Bounds = new { Mins = navMesh.Bounds.Mins, Maxs = navMesh.Bounds.Maxs },
+            ExcludedBodies = navMesh.ExcludedBodies?.TryGetAll().ToArray() ?? [],
+            IncludedBodies = navMesh.IncludedBodies?.TryGetAll().ToArray() ?? [],
             AgentCount = agents.Count,
             AreaCount = scene.Components.GetAll<NavMeshArea>( FindMode.EverythingInDescendants ).Count(),
             LinkCount = links.Count,

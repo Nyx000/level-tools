@@ -27,7 +27,7 @@ public static class ImportTools
     static readonly string[] MeshTypes = [".fbx", ".obj", ".dmx"];
 
     /// <summary>
-    /// Write a material file and compile it, for the engine's complex shader unless shader names another. Images must
+    /// Write a material file and compile it, for the engine's standard shader unless shader names another. Images must
     /// already be under Assets; a normal, roughness or translucency image needs both sides a power of two, and so does
     /// the colour image of a translucent material. Roughness, metalness, emission and translucency each take an image or a number from 0 to
     /// 1. Compiled false comes with the compiler's reason in Error, and the written file stays. Waits up to 60 seconds
@@ -47,7 +47,7 @@ public static class ImportTools
     /// <param name="tint">'r,g,b' from 0 to 1 as a colour picker shows them (sRGB), multiplied into the colour image. Empty is white.</param>
     /// <param name="uvScale">Texture repeats per UV unit.</param>
     /// <param name="twoSided">Draw the faces from behind too, for single layers such as cloth, paper and leaves.</param>
-    /// <param name="shader">Shader to write for, e.g. 'shaders/glass.shader'. Empty is 'shaders/complex.shader'. With another shader what you leave empty keeps that shader's own default, and an input it doesn't have is refused.</param>
+    /// <param name="shader">Shader to write for, e.g. 'shaders/glass.shader'. Empty is 'shaders/standard.shader', which complex, simple and generic stand for. With another shader what you leave empty keeps that shader's own default, and an input it doesn't have is refused.</param>
     /// <param name="settings">What else the shader offers, each 'NAME=value': a feature ('F_OVERLAY_LAYER=1'), one to four numbers ('g_flBlurAmount=0.6') or an image or number for a texture input ('TextureColorB=materials/frost_color.png'). A wrong name is refused with the shader's list.</param>
     /// <param name="overwrite">Replace the file if it exists.</param>
     /// <param name="worldSize">'w,h' in whole units: one repeat of the image covers that much at the mesh tools' default textureScale of 0.25, as the engine's own materials do; uvScale still multiplies on top. Empty sizes it by the image, 4 pixels a unit.</param>
@@ -75,9 +75,13 @@ public static class ImportTools
         if ( emissionStrength != 1 && string.IsNullOrWhiteSpace( emission ) )
             throw new Exception( "emissionStrength needs emission - give emission an image, or 1 for an even glow" );
 
-        var sheet = new Sheet( string.IsNullOrWhiteSpace( shader ) ? ComplexShader : shader.Trim() );
-        var own = sheet.Shader != ComplexShader; // another shader keeps its own defaults
+        var sheet = new Sheet( string.IsNullOrWhiteSpace( shader ) ? StandardShader : shader.Trim() );
+        var own = sheet.Shader != StandardShader; // another shader keeps its own defaults
         var flat = Numbers( rgb.x, rgb.y, rgb.z );
+
+        // Features first: which inputs a shader takes depends on them
+        foreach ( var entry in (settings ?? []).Where( sheet.NamesFeature ) )
+            sheet.Take( entry );
 
         if ( twoSided ) sheet.Set( "F_RENDER_BACKFACES", "1", "twoSided" );
 
@@ -91,7 +95,7 @@ public static class ImportTools
 
         if ( ImageOrNumber( "metalness", metalness, own ? "" : "0", false ) is { } metal )
         {
-            // With the feature off the complex shader ignores a metalness image and reads one number
+            // With the feature off the standard shader ignores a metalness image and reads one number
             var number = metal.StartsWith( '[' ) && sheet.Has( "g_flMetalness" );
             if ( !number && sheet.Has( "F_METALNESS_TEXTURE" ) ) sheet.Set( "F_METALNESS_TEXTURE", "1", "metalness" );
             sheet.Set( number ? "g_flMetalness" : "TextureMetalness", number ? metal.TrimStart( '[' ).Split( ' ' )[0] : metal, "metalness" );
@@ -114,7 +118,7 @@ public static class ImportTools
             sheet.Set( "TextureTranslucency", ImageOrNumber( "translucency", translucency, "", true ), "translucency" );
         }
 
-        foreach ( var entry in settings ?? [] )
+        foreach ( var entry in (settings ?? []).Where( x => !sheet.NamesFeature( x ) ) )
             sheet.Take( entry );
 
         if ( mapping is { } size )
@@ -143,35 +147,73 @@ public static class ImportTools
         return false;
     }
 
-    const string ComplexShader = "shaders/complex.shader";
+    const string StandardShader = "shaders/standard.shader";
 
     // A material file being written, checked against what its shader offers: the compiler drops a name it doesn't know
     // without a word
     sealed class Sheet
     {
         public string Shader { get; }
-        readonly Dictionary<string, Sandbox.Shader.ComboDescription> _features = [];
-        readonly Dictionary<string, Sandbox.Shader.VariableDescription> _inputs = [];
+        readonly Borealis.Slang.PassModule _module;
+        readonly Dictionary<string, (int Min, int Max)> _features = [];
+        readonly Dictionary<string, int> _picked = [];
+        Dictionary<string, Input> _inputs = [];
         readonly Dictionary<string, string> _lines = [];
+
+        // An input as the material editor describes it (MaterialEditorDescription's variable lines)
+        sealed record Input( int Register, string Ui, float[] Min, float[] Max, string Ending );
+        const int TextureRegister = 7, FloatRegister = 3;
 
         // Written inside the layer, after the inputs
         public string Attributes { get; set; } = "";
 
         public Sheet( string shader )
         {
-            Shader = shader;
+            // A name standing for another (complex for standard) compiles as that one's material
+            Shader = Borealis.Source2.Shaders.ShaderAliases.Resolve( shader );
 
-            if ( !shader.EndsWith( ".shader" ) || !Sandbox.FileSystem.Mounted.FileExists( shader + "_c" ) )
-                throw new Exception( $"shader '{shader}' isn't a compiled shader - give one like 'shaders/glass.shader'; asset_search with type 'shader' lists them" );
+            // Inputs are in the shader's source now: a Slang .shader_c's schema is empty, and an old VFX one won't load
+            var path = Shader.EndsWith( ".shader" ) ? Sandbox.FileSystem.Mounted.GetFullPath( Shader ) : null;
+            if ( path is null )
+                throw new Exception( $"shader '{shader}' isn't a shader - give one like 'shaders/glass.shader'; asset_search with type 'shader' lists them" );
 
-            var schema = Sandbox.Shader.Load( shader ).Schema;
-            foreach ( var c in schema.Combos ) _features.TryAdd( c.Name, c );
-            BindsColor = schema.Variables.Any( v => v.Name == "g_tColor" && v.Type == "Texture" );
-            foreach ( var v in schema.Variables.Where( v => v.SourceType == "__SetByArtist__" && v.Type is "InputTexture" or "Float4" or "Int4" or "Bool" ) )
-                _inputs.TryAdd( v.Name, v );
+            // A VFX shader is read as the module the material compiler converts it to
+            var text = File.ReadAllText( path );
+            if ( Borealis.Slang.ShaderFormat.IsVfxSource( text ) )
+            {
+                // The material compiler refuses these the same way (SlangMaterialCompiler), after writing the file
+                if ( Borealis.Slang.PassConverter.Refuse( text ) is { } reason )
+                    throw new Exception( $"shader '{shader}' can't be used: {reason}. Use a Slang shader; asset_search with type 'shader' lists them" );
+                text = Borealis.Slang.PassConverter.ConvertStandalone( text, Path.GetFileNameWithoutExtension( path ) );
+            }
+
+            _module = Borealis.Slang.PassModule.FromText( path, text, [Path.GetDirectoryName( path ), Editor.FileSystem.Root.GetFullPath( "/core/shaders" )] );
+            BindsColor = Borealis.Slang.MaterialInputs.Read( _module, _picked ).Textures.Any( t => t.Name == "g_tColor" );
+            Describe();
         }
 
+        // What the material editor shows for the features picked so far: a feature adds inputs (F_SELF_ILLUM) or takes
+        // them away (F_METALNESS_TEXTURE takes g_flMetalness)
+        void Describe()
+        {
+            _inputs = [];
+            foreach ( var line in Borealis.Slang.MaterialEditorDescription.Describe( _module, _picked ).Split( '\n' ) )
+            {
+                var parts = line.Split( '\t' );
+                var field = parts.Skip( 2 ).Select( x => x.Split( '=', 2 ) ).Where( x => x.Length == 2 ).ToDictionary( x => x[0], x => x[1] );
+
+                if ( parts[0] == "feature" )
+                    _features.TryAdd( parts[1], (int.Parse( field["min"] ), int.Parse( field["max"] )) );
+                else if ( parts[0] == "variable" )
+                    _inputs[parts[1]] = new Input( int.Parse( field["register"] ), field["ui"], Floats( field["fmin"] ), Floats( field["fmax"] ), field["ending"] );
+            }
+        }
+
+        static float[] Floats( string text ) => text.Split( ' ' ).Select( x => float.Parse( x, CultureInfo.InvariantCulture ) ).ToArray();
+
         public bool Has( string name ) => _features.ContainsKey( name ) || _inputs.ContainsKey( name );
+
+        public bool NamesFeature( string entry ) => entry?.IndexOf( '=' ) is > 0 and var at && _features.ContainsKey( entry[..at].Trim() );
 
         public bool Wrote( string name ) => _lines.ContainsKey( name );
 
@@ -182,6 +224,10 @@ public static class ImportTools
         {
             if ( !Has( name ) ) throw new Exception( $"{from} isn't something {Shader} takes: it has no {name}. {Offers}" );
             if ( !_lines.TryAdd( name, value ) ) throw new Exception( $"settings sets {name}, which is set already - give it once" );
+
+            if ( !_features.ContainsKey( name ) ) return;
+            _picked[name] = int.Parse( value );
+            Describe();
         }
 
         public void Take( string entry )
@@ -197,24 +243,24 @@ public static class ImportTools
                     throw new Exception( $"settings '{entry}': {name} takes {feature.Min} to {feature.Max}" );
             }
             else if ( _inputs.TryGetValue( name, out var input ) )
-                value = input.Type == "InputTexture" ? ImageOrNumber( name, value, "", input.TextureEnding is "normal" or "rough" or "trans" ) : Values( entry, value, input );
+                value = input.Register == TextureRegister ? ImageOrNumber( name, value, "", input.Ending is "normal" or "rough" or "trans" ) : Values( entry, value, input );
 
             Set( name, value, "settings" );
         }
 
-        static string Values( string entry, string value, Sandbox.Shader.VariableDescription input )
+        static string Values( string entry, string value, Input input )
         {
             var parts = value.Split( ',' ).Select( x => float.TryParse( x, NumberStyles.Float, CultureInfo.InvariantCulture, out var n ) ? n : float.NaN ).ToArray();
-            var (low, high) = (input.FloatMin, input.FloatMax);
+            var (low, high) = (input.Min, input.Max);
 
-            if ( parts.Length > 4 || !parts.All( float.IsFinite ) || input.UiType == "Color" && parts.Length < 3 )
-                throw new Exception( $"settings '{entry}' needs {(input.UiType == "Color" ? "'r,g,b'" : "one to four numbers with commas")}" );
+            if ( parts.Length > 4 || !parts.All( float.IsFinite ) || input.Ui == "Color" && parts.Length < 3 )
+                throw new Exception( $"settings '{entry}' needs {(input.Ui == "Color" ? "'r,g,b'" : "one to four numbers with commas")}" );
             for ( var i = 0; i < parts.Length; i++ )
                 if ( parts[i] < low[i] || parts[i] > high[i] )
                     throw new Exception( Invariant( $"settings '{entry}': {parts[i]} is outside {low[i]} to {high[i]}" ) );
 
             var text = parts.Select( x => Invariant( $"{x:0.000000}" ) );
-            return parts.Length == 1 ? (input.Type == "Float4" ? text.First() : Invariant( $"{parts[0]:0}" )) : $"[{string.Join( ' ', text )}]";
+            return parts.Length == 1 ? (input.Register == FloatRegister ? text.First() : Invariant( $"{parts[0]:0}" )) : $"[{string.Join( ' ', text )}]";
         }
 
         string Offers => $"It takes {string.Join( ", ", _features.Keys.Concat( _inputs.Keys ).Order() )}";
