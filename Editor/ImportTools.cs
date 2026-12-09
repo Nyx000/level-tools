@@ -180,7 +180,12 @@ public static class ImportTools
             // A VFX shader is read as the module the material compiler converts it to
             var text = File.ReadAllText( path );
             if ( Borealis.Slang.ShaderFormat.IsVfxSource( text ) )
+            {
+                // The material compiler refuses these the same way (SlangMaterialCompiler), after writing the file
+                if ( Borealis.Slang.PassConverter.Refuse( text ) is { } reason )
+                    throw new Exception( $"shader '{shader}' can't be used: {reason}. Use a Slang shader; asset_search with type 'shader' lists them" );
                 text = Borealis.Slang.PassConverter.ConvertStandalone( text, Path.GetFileNameWithoutExtension( path ) );
+            }
 
             _module = Borealis.Slang.PassModule.FromText( path, text, [Path.GetDirectoryName( path ), Editor.FileSystem.Root.GetFullPath( "/core/shaders" )] );
             BindsColor = Borealis.Slang.MaterialInputs.Read( _module, _picked ).Textures.Any( t => t.Name == "g_tColor" );
