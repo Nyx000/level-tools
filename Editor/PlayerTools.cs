@@ -7,6 +7,8 @@ using Editor.Mcp;
 using Sandbox;
 using Sandbox.Movement;
 using static LevelTools.McpHelpers;
+// Level Tools compiles inside a game's editor assembly, whose template has `global using Editor;`: Editor.Input would clash.
+using Input = Sandbox.Input;
 
 namespace LevelTools;
 
