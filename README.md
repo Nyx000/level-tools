@@ -1,6 +1,6 @@
 # Level Tools
 
-Level Tools is an s&box editor library that adds 80 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, static flags and the scene compiler, the project's collision rules with the object tags they act on, checks with the player's own body, movement and input, and materials and models imported from files. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
+Level Tools is an s&box editor add-on that adds 80 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, static flags and the scene compiler, the project's collision rules with the object tags they act on, checks with the player's own body, movement and input, and materials and models imported from files. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
 
 ## Why not just `run_csharp`?
 
@@ -12,15 +12,35 @@ The editor's own MCP server already lets an agent run arbitrary C# with `run_csh
 
 ## Install
 
-1. In the s&box editor, open the **Library Manager**, find **Level Tools** and add it to your project.
-2. **Restart the editor.** (`install_package` does not install libraries.)
-3. Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `scenecompile`, `project`, `player` and `import` toolsets.
+Level Tools is source code you drop into your game project. It compiles into the game's editor assembly, and its tools register with the editor's built-in MCP server. It needs s&box 26.12.11 or later and a game project (a `.sbproj` whose `Type` is `game`). The Library Manager route is gone: 26.12.11 removed libraries.
 
-Library tools are not listed in the MCP `tools/list`, so an agent reaches them through `search_tools`, `describe_toolset` and `call_tool`, as with any library's tools.
+1. Download `level-tools-<version>-editor.zip` from the [releases page](https://github.com/Nyx000/level-tools/releases), or clone this repository.
+2. Copy the zip's `Editor` folder (or the clone's `Editor` folder) to `<your game>/Editor/leveltools`, so that `<your game>/Editor/leveltools/TerrainTools.cs` exists.
+3. In your game's `.sbproj`, add the two assemblies `ImportTools.cs` uses to `Metadata.Compiler.AssemblyReferences`, merging into the `Compiler` block if there is one:
+
+   ```json
+   "Metadata": {
+     "Compiler": {
+       "AssemblyReferences": [ "Borealis.Slang", "Borealis.Source2" ]
+     }
+   }
+   ```
+
+4. Restart the editor, or let it recompile. Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `scenecompile`, `project`, `player` and `import` toolsets. An agent reaches the tools through `search_tools`, `describe_toolset` and `call_tool`.
+
+### Keeping it updated
+
+To update a copy, delete `Editor/leveltools` and copy the new `Editor` folder in its place, so files Level Tools has removed don't stay behind. To follow the repository instead, clone it and link the folder rather than copying it, then `git pull` to update. From the game's root, in a Windows command prompt:
+
+```
+mklink /J Editor\leveltools <path to the clone>\Editor
+```
+
+or `ln -s <path to the clone>/Editor Editor/leveltools` on macOS and Linux. Add `Editor/leveltools` to your game's `.gitignore` if the link or copy shouldn't be committed.
 
 ## Tested engine build
 
-**26.12.08a.** Each engine release can change the APIs these tools use. If an update breaks the library's compile, the whole project stops hotloading until the library is updated or removed, so check this line before updating the engine on a project you care about.
+**26.12.11.** Each engine release can change the APIs these tools use. If an update breaks the compile, the game's whole editor assembly stops hotloading until Level Tools is updated or `Editor/leveltools` is removed, so check this line before updating the engine on a project you care about.
 
 ## Tools
 
@@ -153,7 +173,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 
 ## Building outside the editor
 
-The editor compiles the library as shipped. The IDE project file the engine generates leaves out two references the library needs, so for `dotnet build` or tests add `<Reference Include=".../bin/managed/Borealis.Slang.dll"/>` and the same for `Borealis.Source2.dll` to `Editor/*.csproj`, and add them again after each regeneration.
+The editor compiles Level Tools as part of your game's editor assembly. The IDE project file the engine generates (`<game>.editor.csproj`) can leave out two references Level Tools needs, so for `dotnet build` or tests add `<Reference Include=".../bin/managed/Borealis.Slang.dll"/>` and the same for `Borealis.Source2.dll` to that file, and add them again after each regeneration.
 
 ## Changed since 1.0
 
