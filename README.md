@@ -66,8 +66,10 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | `terrain_regenerate_clutter` | Regenerate the objects a ClutterComponent scatters; what a .clutter holds, and that disabling the component erases its scatter. | no |
 | `terrain_remove_material` | Remove a material from a terrain's list; texels painted with later materials are renumbered so they still show them, and traces report the new list's surfaces. | yes |
 | `terrain_set_height` | Sculpt a circle of the heightmap, or a stroke along a line for stream beds, roads and trenches, meeting the ground with no crease; a level pad with a soft edge, or a bed that falls along its length; a polyline of points with a height at each, joints as deep as the legs; returns the world Bounds it could change. | yes |
-| `terrain_set_hole` | Cut a hole through the terrain over a circle, or along a stroke, or fill one back in; returns its centre, radius and box and, on request, the rim of the whole hole as surface points, counter-clockwise. | yes |
+| `terrain_set_hole` | Cut a hole through the terrain over a circle, or along a stroke, or fill one back in; a polyline of points in one step; returns its centre, radius and box and, on request, the rim of the whole hole as surface points, counter-clockwise. | yes |
 | `terrain_stamp` | Press a landform into the heightmap: a Gaussian Hill, a Crater with a rim, a flat-topped Mesa or Plateau, or a Ridge or Valley line turned by angle, each meeting the ground with no step; Set keeps the ground at the rim, tops reach the height, Crater and Valley dips the terrain's floor; returns the world Bounds it could change. | yes |
+
+On a 4096 to 8192 terrain every terrain write stages an upload of the whole map, and a few dozen in one `call_tools` batch have run the editor out of memory. Call them one at a time there.
 
 ### Mesh
 
@@ -160,7 +162,7 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `player_drive` | In play, drive the game's own PlayerController along a route at walk or run speed and report whether it arrives and what stopped it, and its path when asked; its controls, position, angles and velocity are put back. | no (play mode) |
+| `player_drive` | In play, drive the game's own PlayerController along a route at walk or run speed and report whether it arrives, sticks or runs out of time and what stopped it, and its path when asked; its controls, position, angles and velocity are put back. | no (play mode) |
 | `player_fits` | Whether the player's body fits at a spot or along a line on flat ground, standing or ducked, over one step, and what stops it; with no position, only the player's size, step height, walkable slope, speeds and tags. | read only |
 | `player_press` | In play, hold an input action such as use or jump for a moment, aiming the player's eyes at a target first, and report what took the press or why nothing did; the action is let go and the eyes put back. | no (play mode) |
 

@@ -20,6 +20,8 @@ public static class PlayerTools
     const int MaxPath = 64;
     const string Replaced = "a game that moves its player another way isn't covered";
 
+    enum DriveOutcome { Arrived, Stuck, Timeout }
+
     // PlayerController's own: the gap its feet keep from the floor, and how far its move tests draw the box in (which
     // also keeps tidy positions off a terrain's triangle edges, where a straight-down box cast misreports StartedSolid)
     const float FeetLift = 1f;
@@ -79,10 +81,11 @@ public static class PlayerTools
     /// Drive the running game's own PlayerController along a route and report whether it arrives. Needs play mode.
     /// Places it at from, lets it settle, then walks or runs it straight at each point of to in turn with the engine's
     /// own movement; it doesn't jump, duck or climb ladders. Takes real time. Ends when it arrives (within 8 units
-    /// sideways and a step up or down), moves under 2 units in half a second, or runs out of timeout. The controls,
-    /// position, angles and velocity are put back afterwards; what it set off on the way (triggers, pickups, damage) is
-    /// not. StoppedBy is what is ahead of it when it didn't arrive, null when nothing is. With path, Path has its
-    /// position every 0.25 s, spaced wider on a long drive to stay within 64; without, it is null.
+    /// sideways and a step up or down), moves under 2 units in half a second, or runs out of timeout; Outcome says
+    /// which: Arrived, Stuck or Timeout. The controls, position, angles and velocity are put back afterwards; what it
+    /// set off on the way (triggers, pickups, damage) is not. StoppedBy is what is ahead of it when it didn't arrive,
+    /// null when nothing is. With path, Path has its position every 0.25 s, spaced wider on a long drive to stay within
+    /// 64; without, it is null.
     /// </summary>
     /// <param name="from">Where the feet start as 'x,y,z', on or just above the ground.</param>
     /// <param name="to">Points to reach in order, each 'x,y,z' at foot height.</param>
@@ -299,6 +302,7 @@ public static class PlayerTools
         var (highest, spacing, sampled) = (player.WorldPosition.z, 0.25f, began);
         var (mark, marked, moved) = (player.WorldPosition, began, 0f);
         var next = 0;
+        var stuck = false;
 
         Vector3 Ahead() => (route[next] - player.WorldPosition).WithZ( 0 );
 
@@ -325,7 +329,8 @@ public static class PlayerTools
             moved = MathF.Max( moved, at.Distance( mark ) );
             if ( now - marked >= 0.5f )
             {
-                if ( moved < 2f ) break;
+                stuck = moved < 2f;
+                if ( stuck ) break;
                 (mark, marked, moved) = (at, now, 0f);
             }
 
@@ -335,10 +340,13 @@ public static class PlayerTools
 
         var arrived = next == route.Length;
         var stopped = arrived ? null : InTheWay( scene, player, Ahead().Normal, step );
+        // Anything else left the loop by running out of time, the settle included
+        var outcome = arrived ? DriveOutcome.Arrived : stuck ? DriveOutcome.Stuck : DriveOutcome.Timeout;
 
         return new
         {
             Arrived = arrived,
+            Outcome = outcome.ToString(),
             End = player.WorldPosition,
             Seconds = Now( scene ) - began,
             HighestZ = highest,

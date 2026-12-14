@@ -242,25 +242,30 @@ public static class TerrainMaterialTools
     /// collides with them - use them for cave mouths and tunnels. Holes are whole texels (TexelSize units), so
     /// the cut is a stepped circle: Centre is the middle of its centre texel, Radius reaches the centres of its
     /// outermost texels, and the stepped edge runs up to half a texel past that - size a lining to Radius plus
-    /// TexelSize / 2, or fit it to Rim. Bounds is the box it was cut in. With to it cuts along a stroke. With rim, Rim
-    /// is the outline of the whole hole the cut joined, earlier holes included: world 'x,y,z' points at texel corners
-    /// with z on the surface, in order counter-clockwise seen from above the terrain, at most 256
-    /// (evenly thinned; RimTotal is the full count); fit a lining, frame or tunnel mouth to it. The rim is the hole
-    /// as drawn; the engine's collider cuts it half a texel toward +x and +y, so leave that much overlap. Where the hole
-    /// reaches the terrain's edge the loop runs along the edge, and RimOpen lists the indices whose stretch to the
-    /// next point is that open edge. Painted materials are kept. The user can undo this. TexelsChanged counts
-    /// texels that weren't already as asked.
+    /// TexelSize / 2, or fit it to Rim. Bounds is the box it was cut in. With to it cuts along a stroke. With points it
+    /// cuts along a polyline in place of position and to, in one step and one undo; Centre and Radius are then those of
+    /// its first leg on the terrain. With rim, Rim is the outline of the whole hole the cut joined, earlier holes
+    /// included: world 'x,y,z' points at texel corners with z on the surface, in order counter-clockwise seen from above
+    /// the terrain, at most 256 (evenly thinned; RimTotal is the full count); fit a lining, frame or tunnel mouth to it.
+    /// The rim is the hole as drawn; the engine's collider cuts it half a texel toward +x and +y, so leave that much
+    /// overlap. Where the hole reaches the terrain's edge the loop runs along the edge, and RimOpen lists the indices
+    /// whose stretch to the next point is that open edge. A stroke or polyline over two separate holes returns the rim
+    /// of the one with a texel nearest its line. Painted materials are kept. The user can undo this. TexelsChanged
+    /// counts texels that weren't already as asked. On a 4096 to 8192 terrain each call stages a whole-map upload, so
+    /// call terrain writes one at a time, never many in one call_tools batch, which has run the editor out of memory.
     /// </summary>
-    /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts.</param>
+    /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts. Leave empty when giving points.</param>
     /// <param name="radius">Brush radius in units.</param>
     /// <param name="enabled">True cuts a hole, false fills it.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     /// <param name="to">Stroke end as 'x,y,z', for a trench-shaped hole. Omit or leave empty for one circle.</param>
     /// <param name="rim">Also return Rim, RimTotal and RimOpen. Empty when no hole is left under the brush.</param>
+    /// <param name="points">A polyline as 'x,y,z' points, in place of position and to; one point is one circle. Legs off the terrain are skipped.</param>
     [McpTool( "terrain_set_hole" )]
-    public static object SetHole( string position, float radius = 10f, bool enabled = true, string id = "", string to = "", bool rim = false )
+    public static object SetHole( string position = "", float radius = 10f, bool enabled = true, string id = "", string to = "", bool rim = false,
+        string[] points = null )
     {
-        var stroke = StrokePoints( position, to, null );
+        var stroke = StrokePoints( position, to, points );
         var (terrain, session) = ForEdit( id );
         var path = PathAt( terrain, stroke, radius );
 
@@ -276,9 +281,9 @@ public static class TerrainMaterialTools
             TexelSize = texel, Bounds = bounds };
         if ( !rim ) return basics;
 
-        var (points, total, open) = HoleRim( terrain, path );
+        var (outline, total, open) = HoleRim( terrain, path );
         return new { basics.Id, basics.Hole, basics.TexelsChanged, basics.Centre, basics.Radius, basics.TexelSize, basics.Bounds,
-            Rim = points, RimTotal = total, RimOpen = open };
+            Rim = outline, RimTotal = total, RimOpen = open };
     }
 
     const int MostRimPoints = 256;
