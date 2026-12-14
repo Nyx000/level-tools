@@ -1,0 +1,25 @@
+Level Tools: install
+
+Requires s&box 26.12.11 or later and a game project (a .sbproj whose Type is "game").
+
+1. Copy the Editor folder from this zip to <your game>/Editor/leveltools,
+   so that <your game>/Editor/leveltools/TerrainTools.cs exists.
+   If you already have an older copy, delete that folder first so files
+   Level Tools has since removed do not stay behind.
+
+2. In your game's .sbproj, add the two Borealis assemblies that
+   ImportTools.cs uses to Metadata.Compiler.AssemblyReferences
+   (merge into an existing Compiler block, keeping what is there):
+
+     "Metadata": {
+       "Compiler": {
+         "AssemblyReferences": [ "Borealis.Slang", "Borealis.Source2" ]
+       }
+     }
+
+3. Restart the s&box editor, or let it recompile. In an agent connected to
+   the editor's MCP server, list_toolsets should show terrain, mesh, navmesh,
+   prefab, trace, scenecompile, project, player and import.
+
+To update, repeat step 1 with the new zip. Licence: MIT, see LICENSE.
+Source and full README: https://github.com/Nyx000/level-tools

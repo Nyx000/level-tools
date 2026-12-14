@@ -11,3 +11,6 @@ Editor/obj/
 Editor/bin/
 # Private notes, their own local repo
 .dev/
+
+# Release zips from scripts/build-zip.ps1
+dist/
