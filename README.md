@@ -40,7 +40,7 @@ or `ln -s <path to the clone>/Editor Editor/leveltools` on macOS and Linux. Add 
 
 ## Tested engine build
 
-**26.12.11.** Each engine release can change the APIs these tools use. If an update breaks the compile, the game's whole editor assembly stops hotloading until Level Tools is updated or `Editor/leveltools` is removed, so check this line before updating the engine on a project you care about.
+**26.12.15a** (the free-to-play release). Each engine release can change the APIs these tools use. If an update breaks the compile, the game's whole editor assembly stops hotloading until Level Tools is updated or `Editor/leveltools` is removed, so check this line before updating the engine on a project you care about.
 
 ## Tools
 
