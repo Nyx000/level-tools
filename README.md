@@ -12,7 +12,7 @@ The editor's own MCP server already lets an agent run arbitrary C# with `run_csh
 
 ## Install
 
-Level Tools is source code you drop into your game project. It compiles into the game's editor assembly, and its tools register with the editor's built-in MCP server. It needs s&box 26.12.11 or later and a game project (a `.sbproj` whose `Type` is `game`). The Library Manager route is gone: 26.12.11 removed libraries.
+Level Tools is source code you drop into your game project. It compiles into the game's editor assembly, and its tools register with the editor's built-in MCP server. It needs s&box 26.12.15 or later and a game project (a `.sbproj` whose `Type` is `game`). The Library Manager route is gone: 26.12.11 removed libraries.
 
 1. Download `level-tools-<version>-editor.zip` from the [releases page](https://github.com/Nyx000/level-tools/releases), or clone this repository.
 2. Copy the zip's `Editor` folder (or the clone's `Editor` folder) to `<your game>/Editor/leveltools`, so that `<your game>/Editor/leveltools/TerrainTools.cs` exists.

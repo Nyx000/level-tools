@@ -1,6 +1,6 @@
 Level Tools: install
 
-Requires s&box 26.12.11 or later and a game project (a .sbproj whose Type is "game").
+Requires s&box 26.12.15 or later and a game project (a .sbproj whose Type is "game").
 
 1. Copy the Editor folder from this zip to <your game>/Editor/leveltools,
    so that <your game>/Editor/leveltools/TerrainTools.cs exists.

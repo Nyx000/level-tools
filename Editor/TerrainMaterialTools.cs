@@ -562,6 +562,6 @@ public static class TerrainMaterialTools
         session.HasUnsavedChanges = true;
     }
 
-    // Since 26.12.11 this also rebuilds the collider when the materials give it different surfaces
+    // This also rebuilds the collider when the materials give it different surfaces
     static void MaterialsChanged( Terrain terrain ) => terrain.UpdateMaterialsBuffer();
 }
