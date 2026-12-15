@@ -26,7 +26,7 @@ Level Tools is source code you drop into your game project. It compiles into the
    }
    ```
 
-4. Restart the editor, or let it recompile. Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `scenecompile`, `project`, `player` and `import` toolsets. An agent reaches the tools through `search_tools`, `describe_toolset` and `call_tool`.
+4. Restart the editor, or let it recompile. MCP must be on in Project Settings > AI > Enable MCP Communication (it is by default). Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `scenecompile`, `project`, `player` and `import` toolsets. An agent reaches the tools through `search_tools`, `describe_toolset` and `call_tool`.
 
 ### Keeping it updated
 
@@ -175,7 +175,7 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 
 ## Building outside the editor
 
-The editor compiles Level Tools as part of your game's editor assembly. The IDE project file the engine generates (`<game>.editor.csproj`) can leave out two references Level Tools needs, so for `dotnet build` or tests add `<Reference Include=".../bin/managed/Borealis.Slang.dll"/>` and the same for `Borealis.Source2.dll` to that file, and add them again after each regeneration.
+The editor compiles Level Tools as part of your game's editor assembly. The IDE project file the engine generates (`<game>.editor.csproj`) leaves out two references Level Tools needs, so for `dotnet build` or tests add `<Reference Include=".../bin/managed/Borealis.Slang.dll"/>` and the same for `Borealis.Source2.dll` to that file, and add them again after each regeneration.
 
 ## Changed since 1.0
 

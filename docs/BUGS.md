@@ -246,7 +246,7 @@ if ( distance >= limit )
 
 **Why.** The chair's press and leave calls return early unless the player's network owner made the call. In a game with no lobby the player has no owner, while a local call's caller is the local connection, so the two never match.
 
-**Fix.** Found and reported to Facepunch. The lounge's chairs are a small subclass that calls the engine's own Sit and Eject. Network-spawning the player also works, even with no lobby. (Facepunch issue [#12469](https://github.com/Facepunch/sbox-public/issues/12469))
+**Fix.** Found and reported to Facepunch. The lounge's chairs are a small subclass that calls the engine's own Sit and Eject. Network-spawning the player also works, even with no lobby. (Facepunch issue [#12469](https://github.com/Facepunch/sbox-public/issues/12469)) Facepunch fixed it in 26.12.11 (`68738f8ae`); the subclass is no longer needed.
 
 cause: `engine/Sandbox.Engine/Scene/Components/Game/BaseChair.cs:88-89` (sbox-public 26.11.24)
 

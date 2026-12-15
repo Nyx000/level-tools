@@ -82,7 +82,8 @@ public static class PlayerTools
     /// Places it at from, lets it settle, then walks or runs it straight at each point of to in turn with the engine's
     /// own movement; it doesn't jump, duck or climb ladders. Takes real time. Ends when it arrives (within 8 units
     /// sideways and a step up or down), moves under 2 units in half a second, or runs out of timeout; Outcome says
-    /// which: Arrived, Stuck or Timeout. The controls, position, angles and velocity are put back afterwards; what it
+    /// which: Arrived, Stuck or Timeout. With the controls off the engine also stops mouse look and lets go of any press,
+    /// hover and tooltip, so a press in progress ends when the drive starts. The controls, position, angles and velocity are put back afterwards; what it
     /// set off on the way (triggers, pickups, damage) is not. StoppedBy is what is ahead of it when it didn't arrive,
     /// null when nothing is. With path, Path has its position every 0.25 s, spaced wider on a long drive to stay within
     /// 64; without, it is null.
@@ -139,7 +140,7 @@ public static class PlayerTools
     /// In play, hold an input action down for a moment, looking at something first if asked, and let it go again, as a
     /// key press would. Needs play mode; takes real time. For the player's use button (UseButton, 'use' by default)
     /// TookIt is the component the PlayerController pressed, Tooltip what it shows, and Refused says why nothing took
-    /// it: nothing in reach (ReachLength from the eyes), or a component whose CanPress is false. What Press returns
+    /// it: nothing in reach (ReachLength from the eyes, scaled with the player, and not past a solid), or a component whose CanPress is false. What Press returns
     /// doesn't count; the engine ignores it. For any other action all three are null. The action is let go and, with lookAt,
     /// the eyes put back afterwards; what the press did is not.
     /// </summary>
@@ -238,18 +239,27 @@ public static class PlayerTools
             Refused = took is not null ? null
                 : !player.EnablePressing || !player.UseLookControls ? "The player's pressing is off (EnablePressing or UseLookControls) - the action was still pressed, for the game's own code to take"
                 : refuses is Component c ? $"'{c.GameObject.Name}' ({c.GetType().Name}) refused the press"
-                : $"Nothing to press within {player.ReachLength} units of the eyes - they look at {(at is null ? "nothing" : $"'{at.Name}'")} there",
+                : $"Nothing to press within {Reach( player ):0.#} units of the eyes - they look at {(at is null ? "nothing" : $"'{at.Name}'")} there",
             Tooltip = (object)tooltips.Select( t => new { t.Title, t.Description, t.Icon, t.Enabled } ).FirstOrDefault(),
         };
     }
+
+    // The engine scales ReachLength with the player but keeps that private
+    static float Reach( PlayerController player ) => player.ReachLength * MathF.Abs( player.WorldTransform.UniformScale );
 
     // As PlayerController.TryGetLookedAt, which keeps nothing of what refused
     static (Component.IPressable Refuses, GameObject At) Looked( Scene scene, PlayerController player )
     {
         GameObject first = null;
+        var forward = player.Mode is null ? player.EyeAngles.Forward : player.EyeTransform.Forward;
+        var reach = Reach( player );
         for ( var radius = 0f; radius <= 4f; radius += 2f )
         {
-            var hits = scene.Trace.Ray( player.EyePosition, player.EyePosition + player.EyeAngles.Forward * (player.ReachLength - radius) )
+            // The sphere passes stop short of the solid the ray hit, so nothing behind a wall counts
+            var length = reach - radius;
+            if ( length <= 0f ) break;
+
+            var hits = scene.Trace.Ray( player.EyePosition, player.EyePosition + forward * length )
                 .IgnoreGameObjectHierarchy( player.GameObject ).Radius( radius ).HitTriggers().RunAll();
 
             foreach ( var hit in hits )
@@ -260,7 +270,11 @@ public static class PlayerTools
                 first ??= go;
                 if ( go.Components.GetAll<Component.IPressable>( FindMode.InSelf | FindMode.InAncestors | FindMode.Enabled ).FirstOrDefault() is { } pressable )
                     return (pressable, first);
-                if ( hit.Collider is null || !hit.Collider.IsTrigger ) break;
+                if ( hit.Collider is null || !hit.Collider.IsTrigger )
+                {
+                    if ( radius == 0f ) reach = hit.Distance;
+                    break;
+                }
             }
         }
 

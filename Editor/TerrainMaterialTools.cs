@@ -562,11 +562,6 @@ public static class TerrainMaterialTools
         session.HasUnsavedChanges = true;
     }
 
-    // The collider looks up each material index's surface only when it is built, so a changed list rebuilds it; the
-    // EnableCollision setter is the engine's public way to do that
-    static void MaterialsChanged( Terrain terrain )
-    {
-        terrain.UpdateMaterialsBuffer();
-        terrain.EnableCollision = terrain.EnableCollision;
-    }
+    // Since 26.12.11 this also rebuilds the collider when the materials give it different surfaces
+    static void MaterialsChanged( Terrain terrain ) => terrain.UpdateMaterialsBuffer();
 }
