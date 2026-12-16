@@ -17,7 +17,7 @@
 - `player_drive` says that the engine now also stops look and lets go of a press while it drives.
 - Terrain material edits no longer force a collider rebuild; the engine does it when the surfaces change.
 - `scenecompile_run` lists the "Terrain collision" stage.
-- The sbox.game package `arenula.leveltools` is a library, a project type 26.12.11 removed; use the source drop-in instead.
+- The Level Tools package on sbox.game is a library, a project type 26.12.11 removed; use the source drop-in instead.
 - New: `scripts/build-zip.ps1` builds `level-tools-<version>-editor.zip` for releases.
 
 ## 1.1.1
