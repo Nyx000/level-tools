@@ -21,7 +21,9 @@ public static class TerrainTools
     /// in the editor does. Size and maximum height can be changed later with set_component (TerrainSize,
     /// TerrainHeight). It starts flat at baseHeight: give it one for terrain_set_height Lower or terrain_stamp
     /// Subtract to dig into, since heights can't go below 0. The user can undo this. Returns the new object's id - shape it with
-    /// terrain_set_height, terrain_noise or terrain_stamp, and give it materials with terrain_add_material.
+    /// terrain_set_height, terrain_noise or terrain_stamp, and give it materials with terrain_add_material. At 4096 to
+    /// 8192 the call can time out while the editor still finishes it: check terrain_get_info before retrying, since a
+    /// retry makes a second terrain.
     /// </summary>
     /// <param name="name">Name for the new object.</param>
     /// <param name="position">World position of the terrain's corner as 'x,y,z'. The terrain extends along +X and +Y from it.</param>
@@ -191,7 +193,9 @@ public static class TerrainTools
     /// the points, any part off the terrain included; Bounds is the world box the edit could change. After a sculpt:
     /// rebuild the navmesh there with navmesh_generate_tile, Bounds as its box; Volume clutter needs
     /// terrain_regenerate_clutter (Infinite clutter redoes the edited tiles itself); props on the ground stay
-    /// where they were, so re-ground them. Check the result with terrain_get_height.
+    /// where they were, so re-ground them. Check the result with terrain_get_height. For a bank no steeper than an angle,
+    /// make the falloff band, radius times (1 - hardness), at least the height it bridges divided by tan(angle), with
+    /// falloff Linear: a narrow band cut into a slope leaves near-vertical faces.
     /// </summary>
     /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts. Leave empty when giving points.</param>
     /// <param name="mode">How heights change.</param>

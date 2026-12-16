@@ -157,7 +157,9 @@ public static class TerrainMaterialTools
     /// place of position and to; where legs meet, each texel takes its nearest leg once. A .tmat path not in the
     /// terrain's list is added first, in the same undo step (Added true). The user can undo this, a stroke in one step.
     /// TexelsChanged counts texels whose material changed; StrokeLength is the distance from position to
-    /// to, or along the points, any part off the terrain included. Check with terrain_get_material_at.
+    /// to, or along the points, any part off the terrain included. Check with terrain_get_material_at. To base-coat a
+    /// whole terrain, centre position on it, with a radius of at least half its diagonal (terrain_get_info) and
+    /// falloff None.
     /// </summary>
     /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts. Leave empty when giving points.</param>
     /// <param name="material">The material's index, name or asset path, as terrain_get_info lists them, or the path of a .tmat to add. Only indices 0 to 31 can be painted.</param>

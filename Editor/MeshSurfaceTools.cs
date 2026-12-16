@@ -109,7 +109,8 @@ public static class MeshSurfaceTools
     /// Set the vertex colour of vertices, on every face corner that uses them. It shows only with a material
     /// whose shader uses vertex colour (blendable.shader); a Warning names the painted faces' materials whose
     /// shader doesn't declare vertex-paint colour support, and the paint is still applied. No Warning is not a
-    /// guarantee: a blendable material can limit the colour to its tint mask. The user can undo this.
+    /// guarantee: a blendable material can limit the colour to its tint mask. The colour multiplies the material's own,
+    /// so it can darken or tint but never lighten. The user can undo this.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertices">Vertex indices from mesh_get_info.</param>

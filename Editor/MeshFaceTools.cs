@@ -14,7 +14,8 @@ public static class MeshFaceTools
     /// <summary>
     /// Extrude faces: move them out and join them to where they were with new side faces. By default
     /// they move along their average normal by distance; offset moves them by an exact local vector
-    /// instead. Side faces take texture scale and axes from the faces they stand on. The user can undo this. Returns the moved and the new side faces' indices.
+    /// instead. Side faces take texture scale and axes from the faces they stand on. The user can undo this. Returns the moved and the new side faces' indices,
+    /// to extrude again or paint the sides with mesh_set_face_material.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="faces">Face indices from mesh_get_info.</param>
@@ -229,7 +230,8 @@ public static class MeshFaceTools
 
     /// <summary>
     /// Slice faces into a grid of cutsX by cutsY extra cuts, measured along each face's own corners. Works
-    /// best on four-cornered faces. The user can undo this. Returns the resulting faces' indices.
+    /// best on four-cornered faces. The user can undo this. Returns the resulting faces' indices, such as
+    /// for mesh_extrude_faces to sink or raise a panel.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="faces">Face indices from mesh_get_info.</param>

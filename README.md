@@ -110,7 +110,7 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `navmesh_create_agent` | Add a NavMeshAgent - to an existing game object when id is given, otherwise to a new one. | yes |
+| `navmesh_create_agent` | Deprecated, removed in a later release: use `add_component` with type `NavMeshAgent`, which does the same. Adds a NavMeshAgent to an existing game object when id is given, otherwise to a new one. | yes |
 | `navmesh_create_area` | Create a game object with a NavMeshArea - a box volume that blocks the navmesh (the default) or marks it with an area definition. A blocker removes exactly its box; an optional margin keeps agents a wall's distance from it. | yes |
 | `navmesh_create_link` | Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder between two points near the navmesh; warns about an end that won't connect to it. | yes |
 | `navmesh_generate` | Build the active scene's whole navmesh from its static and keyframed colliders, leaving out bodies tagged `nonav` by default, and wait for it to finish. | no |
@@ -172,6 +172,16 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 |---|---|---|
 | `import_material` | Write and compile a material from images or numbers: colour, normal, roughness, metalness, emission, translucency or cut-out, tint, texture scale, world size and two-sided drawing. For any shader, with its own features and inputs set by name (glass, blends, your own Slang shaders; an old-format shader works only if the engine can convert it, and the tool says why when it can't). Returns once its colour texture loads. | no (writes the material file) |
 | `import_model` | Write and compile a model from an FBX, OBJ or DMX file, with scale, hull or mesh collision, materials and LODs, and read back its size, triangles and unmapped materials. | no (writes the model file) |
+
+## Working with the editor's own tools
+
+Level Tools adds to the editor's MCP tools and doesn't repeat them. A few jobs come up in most builds and need only those tools, used in a particular way:
+
+- **A Hammer map.** The mesh tools edit scene meshes, not Hammer brushes. `hammer_convert_to_scene` turns a `.vmap` into a new scene of editable meshes and leaves the map as it was; the mesh, trace and navmesh tools then work on that scene.
+- **A shot from a set viewpoint.** Make a camera with `create_game_object` (components `CameraComponent`), set its `IsMainCamera` to false with `set_component` so it doesn't take over the game's view, place and aim it with `set_game_object`, take the picture with `camera_screenshot` and the camera's id, and remove it with `delete_game_object`. The same camera gives the same frame each time, which makes before and after shots comparable.
+- **Screenshots carry alpha.** `camera_screenshot` returns RGBA. Hair, fur and other cut-out or blended surfaces can leave pixels half transparent, which an image viewer shows against white. Flatten the image onto an opaque background before judging it.
+- **A model you can collide with.** `spawn_model` and `spawn_models` add a `ModelRenderer` only, so the player and traces pass through the result. Read the ids it returns and give each a `ModelCollider` with `add_component`, or a `BoxCollider` for a model with no physics shape of its own, such as `models/dev/box.vmdl`. Check it with `trace_ray`.
+- **Pointing at a part.** `get_selection` reads what the person has selected in the editor, and `set_selection` selects objects for them to look at, which is quicker than describing where something is.
 
 ## Building outside the editor
 

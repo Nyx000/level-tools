@@ -7,7 +7,7 @@ using static LevelTools.MeshEdit;
 
 namespace LevelTools;
 
-[McpToolset( "mesh", "Editable polygon meshes (MeshComponent) in the scene - create blocks, planes, cylinders, spheres, wedges, arches, stairs and doorways, read their faces, edges and vertices, and edit them: extrude, clip, bevel, bridge, slice, materials, texture alignment and vertex colours" )]
+[McpToolset( "mesh", "Editable polygon meshes (MeshComponent) in the scene - create blocks, planes, cylinders, spheres, wedges, arches, stairs and doorways, read their faces, edges and vertices, and edit them: extrude, clip, bevel, bridge, slice, materials, texture alignment and vertex colours. Scene meshes only: Hammer .vmap maps have the hammer toolset, and hammer_convert_to_scene turns a map into a scene these tools can edit" )]
 public static class MeshTools
 {
     public enum MeshPart { Faces, Edges, Vertices }

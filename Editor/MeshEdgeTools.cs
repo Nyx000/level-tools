@@ -14,8 +14,10 @@ public static class MeshEdgeTools
     /// <summary>
     /// Round off edges: replace each with a band of faces cut distance back into its neighbours. More
     /// segments make a smoother curve; shape sets how round it is. The texture wraps round the bevel from the
-    /// larger of the two faces, which leaves one seam, against the other. The user can undo this. Returns the new
-    /// faces' indices.
+    /// larger of the two faces, which leaves one seam, against the other. On the rim of a recess, such as a sunk panel,
+    /// the engine cuts each corner short; for a true mitre, first merge the two coplanar edges that meet the rim at
+    /// each corner with mesh_dissolve_edges. The user can undo this. Returns the new faces' indices, to paint the
+    /// bevel apart with mesh_set_face_material.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="edges">Edge indices from mesh_get_info.</param>
@@ -76,7 +78,7 @@ public static class MeshEdgeTools
     /// Cut corners off: replace each vertex with a small face whose corners sit distance along each edge
     /// that met there; it takes texture scale and axes from a face it borders, and the faces round it, which the engine
     /// rebuilds under new indices, keep their own. The user can undo this. Returns the new vertices' indices and
-    /// NewFaces, the corner faces.
+    /// NewFaces, the corner faces, which mesh_set_face_material takes as they are.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="vertices">Vertex indices from mesh_get_info.</param>
@@ -336,7 +338,8 @@ public static class MeshEdgeTools
     /// <summary>
     /// Grow new faces out of open edges, each extended amount units outward in the plane of its face - to
     /// widen a floor or continue a wall. New faces take texture scale and axes from the face each grew from, so a flat
-    /// extension continues its texture. The user can undo this. Returns the new faces and outer edges.
+    /// extension continues its texture. The user can undo this. Returns the new faces and outer edges; the
+    /// outer edges extend again or bridge to another edge with mesh_bridge_edges.
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="edges">Open edge indices from mesh_get_info.</param>
