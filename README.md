@@ -110,7 +110,7 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `navmesh_create_agent` | Deprecated, removed in a later release: use `add_component` with type `NavMeshAgent`, which does the same. Adds a NavMeshAgent to an existing game object when id is given, otherwise to a new one. | yes |
+| `navmesh_create_agent` | Deprecated, removed in a later release: use `add_component` with type `NavMeshAgent` on an existing object, or `create_game_object` with that component for a new one. Adds a NavMeshAgent to an existing game object when id is given, otherwise to a new one. | yes |
 | `navmesh_create_area` | Create a game object with a NavMeshArea - a box volume that blocks the navmesh (the default) or marks it with an area definition. A blocker removes exactly its box; an optional margin keeps agents a wall's distance from it. | yes |
 | `navmesh_create_link` | Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder between two points near the navmesh; warns about an end that won't connect to it. | yes |
 | `navmesh_generate` | Build the active scene's whole navmesh from its static and keyframed colliders, leaving out bodies tagged `nonav` by default, and wait for it to finish. | no |

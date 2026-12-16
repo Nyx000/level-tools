@@ -12,15 +12,15 @@ using static LevelTools.McpHelpers;
 
 namespace LevelTools;
 
-[McpToolset( "navmesh", "AI navigation - build the scene's navmesh and set the agent it is built for, place NavMeshAgent, NavMeshArea and NavMeshLink components, generate or unload tiles, and test paths. To add an agent, use add_component with type NavMeshAgent: MaxSpeed is its speed" )]
+[McpToolset( "navmesh", "AI navigation - build the scene's navmesh and set the agent it is built for, place NavMeshAgent, NavMeshArea and NavMeshLink components, generate or unload tiles, and test paths. To add an agent, use add_component with type NavMeshAgent on an existing object, or create_game_object with components NavMeshAgent for a new one; MaxSpeed is its speed" )]
 public static class NavmeshTools
 {
     // Each search runs on the editor thread, and height alone would set how many there are
     const int MaxGridSearches = 65536;
 
     /// <summary>
-    /// Deprecated: use add_component with type NavMeshAgent (MaxSpeed is its speed), which does the same;
-    /// this tool is removed in a later release.
+    /// Deprecated, removed in a later release: use add_component with type NavMeshAgent on an existing object, or
+    /// create_game_object with components NavMeshAgent for a new one, then set_component (MaxSpeed is its speed).
     /// Add a NavMeshAgent - to an existing game object when id is given, otherwise to a new one. Unset
     /// properties keep the component defaults. The user can undo this. Returns the game object and
     /// component ids.
@@ -35,7 +35,7 @@ public static class NavmeshTools
     /// <param name="updatePosition">Whether the agent writes its simulated position back to the game object every frame.</param>
     /// <param name="updateRotation">Whether the agent turns the game object to face its movement.</param>
     /// <param name="parent">Parent game object id in the active scene, from scene_tree or find_game_objects. Empty puts the new object at the scene root. Position stays a world position: the object keeps its world transform under the parent. Only for a new object, not with id.</param>
-    [Obsolete( "Use add_component with type NavMeshAgent; navmesh_create_agent is removed in a later release" )]
+    [Obsolete( "Use add_component or create_game_object with NavMeshAgent; navmesh_create_agent is removed in a later release" )]
     [McpTool( "navmesh_create_agent" )]
     public static object CreateAgent( string id = "", string name = "NavMesh Agent", string position = "",
         float? height = null, float? radius = null, float? speed = null, float? acceleration = null,
