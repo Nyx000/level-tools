@@ -48,6 +48,11 @@ internal static class McpHelpers
         throw new Exception( $"No game object {guid} in any open scene" );
     }
 
+    // One scene only, where FindByGuid looks in every open one. argument is the one a refusal names
+    internal static GameObject ObjectIn( Scene scene, string argument, Guid guid ) =>
+        scene.Directory.FindByGuid( guid ) is { } go and not Scene ? go
+            : throw new Exception( $"{argument}: no game object {guid} in '{scene.Name}' - find_game_objects shows the ids there" );
+
     // Resolved before any object or undo step exists, so a refused parent leaves nothing behind. New objects go
     // in the active scene, as the first-party create tools do, so a parent elsewhere is refused like theirs.
     internal static (SceneEditorSession Session, GameObject Parent) CreationTarget( string parent )

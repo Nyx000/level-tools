@@ -18,6 +18,7 @@ public static class PlayerTools
     const float MaxTimeout = 60f;
     const float MaxPress = 10f;
     const int MaxPath = 64;
+    const float SpawnWait = 2f;
     const string Replaced = "a game that moves its player another way isn't covered";
 
     enum DriveOutcome { Arrived, Stuck, Timeout }
@@ -78,7 +79,8 @@ public static class PlayerTools
     }
 
     /// <summary>
-    /// Drive the running game's own PlayerController along a route and report whether it arrives. Needs play mode.
+    /// Drive the running game's own PlayerController along a route and report whether it arrives. Needs play mode;
+    /// right after play_start it gives the player up to 2 s to appear.
     /// Places it at from, lets it settle, then walks or runs it straight at each point of to in turn with the engine's
     /// own movement; it doesn't jump, duck or climb ladders. Takes real time. Ends when it arrives (within 8 units
     /// sideways and a step up or down), moves under 2 units in half a second, or runs out of timeout; Outcome says
@@ -109,8 +111,7 @@ public static class PlayerTools
         RequireFinite( "timeout", timeout );
         if ( timeout <= 0 || timeout > MaxTimeout ) throw new Exception( $"timeout {timeout} must be above 0 and at most {MaxTimeout} - split a longer route into several drives" );
 
-        var scene = PlayScene( ", or use player_fits, which works in the editor" );
-        var player = Controller( scene, id );
+        var (scene, player) = await Playing( id, ", or use player_fits, which works in the editor" );
         RequireFree( player );
 
         var (position, rotation, eyes) = (player.WorldPosition, player.WorldRotation, player.EyeAngles);
@@ -138,7 +139,7 @@ public static class PlayerTools
 
     /// <summary>
     /// In play, hold an input action down for a moment, looking at something first if asked, and let it go again, as a
-    /// key press would. Needs play mode; takes real time. For the player's use button (UseButton, 'use' by default)
+    /// key press would. Needs play mode (right after play_start it gives the player up to 2 s to appear); takes real time. For the player's use button (UseButton, 'use' by default)
     /// TookIt is the component the PlayerController pressed, Tooltip what it shows, and Refused says why nothing took
     /// it: nothing in reach (ReachLength from the eyes, scaled with the player, and not past a solid), or a component whose CanPress is false. What Press returns
     /// doesn't count; the engine ignores it. For any other action all three are null. The action is let go and, with lookAt,
@@ -154,10 +155,9 @@ public static class PlayerTools
         RequireFinite( "seconds", seconds );
         if ( seconds <= 0 || seconds > MaxPress ) throw new Exception( $"seconds {seconds} must be above 0 and at most {MaxPress}" );
 
-        var scene = PlayScene();
+        var (scene, player) = await Playing( id );
         var name = Input.ActionNames.FirstOrDefault( x => string.Equals( x, action, StringComparison.OrdinalIgnoreCase ) )
             ?? throw new Exception( $"No input action '{action}' - the project has {string.Join( ", ", Input.ActionNames )}" );
-        var player = Controller( scene, id );
         RequireFree( player );
         if ( player.Pressed.IsValid() ) throw new Exception( $"'{player.GameObject.Name}' is already pressing '{player.Pressed.GameObject.Name}' - let that end first" );
         if ( Input.Suppressed ) throw new Exception( "The game has Input.Suppressed on, so no action reaches it - a menu or cutscene holds it; let it go first" );
@@ -286,11 +286,23 @@ public static class PlayerTools
     static Vector3? LookTarget( Scene scene, string lookAt )
     {
         if ( string.IsNullOrWhiteSpace( lookAt ) ) return null;
-        if ( Guid.TryParse( lookAt, out var guid ) ) return Object( scene, "lookAt", guid ).GetBounds().Center;
+        if ( Guid.TryParse( lookAt, out var guid ) ) return ObjectIn( scene, "lookAt", guid ).GetBounds().Center;
 
         var at = Vector<Vector3>( "lookAt", lookAt, ", a game object id, or leave it empty to press where the player looks" );
         RequireFinite( "lookAt", at.x, at.y, at.z );
         return at;
+    }
+
+    // For about a second after play_start the running scene has no active player, even one placed in it. Read anew each
+    // time round, as play can stop or change scene meanwhile
+    static async Task<(Scene Scene, PlayerController Player)> Playing( string id, string orElse = "" )
+    {
+        var waited = Stopwatch.StartNew();
+        while ( !PlayScene( orElse ).GetAllComponents<PlayerController>().Any( c => c.Active ) && waited.Elapsed.TotalSeconds < SpawnWait )
+            await GameTask.DelayRealtime( 20 );
+
+        var scene = PlayScene( orElse );
+        return (scene, Controller( scene, id ));
     }
 
     static Scene PlayScene( string orElse = "" )
@@ -491,7 +503,7 @@ public static class PlayerTools
         {
             if ( !Guid.TryParse( id, out var guid ) )
                 throw new Exception( $"id '{id}' isn't a guid - leave it empty for the scene's only player, or give one find_game_objects shows" );
-            var go = Object( scene, "id", guid );
+            var go = ObjectIn( scene, "id", guid );
             return go.GetComponent<PlayerController>() ?? throw new Exception( $"'{go.Name}' has no enabled PlayerController (it has {Components( go )}) - {Replaced}" );
         }
 
@@ -503,10 +515,6 @@ public static class PlayerTools
             _ => throw new Exception( $"'{scene.Name}' has {all.Length} players - give the id of one: {string.Join( ", ", all.Select( c => $"{c.GameObject.Name} {c.GameObject.Id}" ) )}" ),
         };
     }
-
-    static GameObject Object( Scene scene, string argument, Guid guid ) =>
-        scene.Directory.FindByGuid( guid ) is { } go and not Scene ? go
-            : throw new Exception( $"{argument}: no game object {guid} in '{scene.Name}' - find_game_objects shows the ids there" );
 
     static PlayerController PrefabController( string prefab, string id )
     {

@@ -36,9 +36,17 @@ public static class ProjectTools
         if ( string.IsNullOrWhiteSpace( tagA ) || string.IsNullOrWhiteSpace( tagB ) )
             return new { Defaults = defaults, Pairs = pairs, Tags = tags };
 
-        var effective = rules.GetCollisionRule( Tag( tagA ), Tag( tagB ) ).ToString();
+        var effective = Rule( rules, Tag( tagA ), Tag( tagB ) ).ToString();
         return new { Defaults = defaults, Pairs = pairs, Tags = tags, Effective = effective, Bodies = BodyRule( rules, Tag( tagA ), Tag( tagB ) ).ToString() };
     }
+
+    static CollisionRules.Result Rule( CollisionRules rules, string tagA, string tagB ) =>
+        rules.GetCollisionRule( StoredDefault( rules, tagA ), StoredDefault( rules, tagB ) );
+
+    // Physics reads the defaults without regard to case, the last of two spellings winning; the dictionary compares
+    // as written, so a hand-edited 'Player' needs its own spelling. Pairs compare without case already
+    static string StoredDefault( CollisionRules rules, string tag ) =>
+        rules.Defaults.Keys.LastOrDefault( k => string.Equals( k, tag, StringComparison.OrdinalIgnoreCase ) ) ?? tag;
 
     // As the engine's CollisionRules.GetCollisionRule between two tag sets, which is internal: the native filter adds
     // 'solid' to every body's tags. Result is ordered least to most ignored, so Max is the least colliding.
@@ -48,7 +56,7 @@ public static class ProjectTools
         var rule = a.SelectMany( x => b, ( x, y ) => rules.Pairs.GetValueOrDefault( (x, y) ) ).Max();
 
         if ( rule == CollisionRules.Result.Unset )
-            rule = a.Concat( b ).Select( x => rules.Defaults.GetValueOrDefault( x ) ).Max();
+            rule = a.Concat( b ).Select( x => rules.Defaults.GetValueOrDefault( StoredDefault( rules, x ) ) ).Max();
 
         return rule == CollisionRules.Result.Unset ? CollisionRules.Result.Collide : rule;
     }
@@ -96,7 +104,7 @@ public static class ProjectTools
         if ( !isPair )
             return new { Key = a, Before = before.ToString(), After = result.ToString() };
 
-        return new { Key = $"{a}, {b}", Before = before.ToString(), After = result.ToString(), Effective = rules.GetCollisionRule( a, b ).ToString() };
+        return new { Key = $"{a}, {b}", Before = before.ToString(), After = result.ToString(), Effective = Rule( rules, a, b ).ToString() };
     }
 
     /// <summary>

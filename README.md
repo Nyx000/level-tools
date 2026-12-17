@@ -116,9 +116,9 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 | `navmesh_generate` | Build the active scene's whole navmesh from its static and keyframed colliders, leaving out bodies tagged `nonav` by default, and wait for it to finish. | no |
 | `navmesh_generate_tile` | Queue navmesh tiles for rebuilding over the next frames - the tile at a position, or every tile overlapping a box. | no |
 | `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included, and the body tags generation leaves out or keeps; lists the agents, and the links with their type and ends. | read only |
-| `navmesh_query_path` | Find a path across the active scene's navmesh between two points, as an agent would walk it. | read only |
+| `navmesh_query_path` | Find a path across the active scene's navmesh between two points, as an agent would walk it, with how far its ends are from the points given and a warning when one landed elsewhere. | read only |
 | `navmesh_sample_grid` | Where the active scene's navmesh is, sampled on an evenly spaced grid: the navmesh's height at each point, or null where there is none. | read only |
-| `navmesh_set_agent` | Set the agent the active scene's navmesh is built for: height, radius, step, slope, and the drops and jumps of generated links; returns them before and after. Needs `navmesh_generate` to take effect. | yes |
+| `navmesh_set_agent` | Set the agent the active scene's navmesh is built for: height, radius, step, slope, and the drops and jumps of generated links; returns them before and after. The navmesh rebuilds itself over the next frames; `navmesh_generate` waits for it. | yes |
 | `navmesh_set_defer_generation` | Turn deferred navmesh generation on or off for the active scene. | yes |
 | `navmesh_unload_tile` | Remove navmesh tiles - the tile at a position, or every tile overlapping a box - to free memory in open worlds. | no |
 
@@ -126,11 +126,11 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `prefab_apply` | Write an instance's overrides back into its prefab file, so every instance picks them up. | no (writes the prefab file) |
+| `prefab_apply` | Write an instance's overrides back into its prefab file, so every instance picks them up; refused when that would put the prefab inside itself. | no (writes the prefab file) |
 | `prefab_break` | Unlink a prefab instance so it becomes ordinary game objects; prefabs nested inside it stay linked. | yes |
 | `prefab_create` | Save a game object and its children as a new prefab file with its .meta, and turn the object into an instance of it; returns once the prefab can be placed. Overwrites only when no instance would be left unlinked. | scene yes, file no |
 | `prefab_get_instances` | List the prefab instances in the open scene - outermost instances only, so a prefab nested inside another instance is not counted. | read only |
-| `prefab_get_overrides` | Show how a prefab instance differs from its prefab: the properties overridden on each object and component, and the objects and components added to the instance. | read only |
+| `prefab_get_overrides` | Show how a prefab instance differs from its prefab: the properties overridden on each object and component, and the objects and components added to the instance or removed from it. | read only |
 | `prefab_revert` | Throw away an instance's overrides on this object and everything under it, so it matches its prefab again. | yes |
 
 ### Trace

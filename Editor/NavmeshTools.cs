@@ -383,9 +383,11 @@ public static class NavmeshTools
 
     /// <summary>
     /// Set the size and abilities of the agent the active scene's navmesh is built for; what isn't given stays.
-    /// A navmesh already built keeps the old settings until it is rebuilt - run navmesh_generate next. The three Max
+    /// A navmesh that is on rebuilds itself for them over the next frames, the old one answering until then, and
+    /// nothing shows when it is done: run navmesh_generate to wait for it. With the navmesh off or generation deferred
+    /// nothing is rebuilt, and Next says what to run. The three Max
     /// settings for drops and jumps only act while the scene's GenerateLinks is on. Saves with the scene. The user can
-    /// undo this; the navmesh then needs rebuilding again. Returns the settings before and after.
+    /// undo this, which rebuilds it the same way. Returns the settings before and after.
     /// </summary>
     /// <param name="height">Agent height in units, at least 4: how much headroom walkable ground needs.</param>
     /// <param name="radius">Agent radius in units, 0 to 508: the gap kept from walls and edges.</param>
@@ -424,7 +426,11 @@ public static class NavmeshTools
         session.AddUndo( "NavMesh Agent", () => before.Apply( navMesh ), () => after.Apply( navMesh ) );
         session.HasUnsavedChanges = true;
 
-        return new { Before = before, After = after, navMesh.GenerateLinks, Next = "Run navmesh_generate - the navmesh as built keeps the old settings" };
+        var next = !navMesh.IsEnabled ? "The navmesh is off - run navmesh_generate to build it with these settings"
+            : navMesh.DeferGeneration ? "Generation is deferred, so the tiles as built keep the old settings - run navmesh_generate_tile where they matter, or navmesh_generate for all of them"
+            : "The navmesh rebuilds over the next frames, and the old one answers until then - run navmesh_generate to wait for the new one";
+
+        return new { Before = before, After = after, navMesh.GenerateLinks, Next = next };
     }
 
     private readonly record struct AgentSettings( float Height, float Radius, float Step, float MaxSlope, float MaxDrop, float MaxJumpDistance, float MaxJumpHeight )
@@ -436,6 +442,9 @@ public static class NavmeshTools
         {
             (m.AgentHeight, m.AgentRadius, m.AgentStepSize, m.AgentMaxSlope) = (Height, Radius, Step, MaxSlope);
             (m.AgentMaxDrop, m.AgentMaxJumpDistance, m.AgentMaxJumpHeight) = (MaxDrop, MaxJumpDistance, MaxJumpHeight);
+
+            // As the editor's own navmesh settings do. Off, the flag would stay set; deferred, it would queue every tile of an open world
+            if ( m.IsEnabled && !m.DeferGeneration ) m.SetDirty();
         }
     }
 
@@ -483,7 +492,10 @@ public static class NavmeshTools
     /// <summary>
     /// Find a path across the active scene's navmesh between two points, as an agent would walk it. Both
     /// points should be on or near walkable ground. Returns the waypoints, total distance and whether the
-    /// path is Complete or only Partial (ends at the closest reachable spot). Run navmesh_generate first.
+    /// path is Complete or only Partial (ends at the closest reachable spot). Each end is first moved to the nearest
+    /// navmesh, up to 256 units away, so Complete alone doesn't mean it reaches the point given: StartOffset and EndOffset
+    /// are how far sideways the path's ends are from from and to, and Warnings names an end moved further than standing at
+    /// the edge of the ground explains, or to another level; null when there is none. Run navmesh_generate first.
     /// </summary>
     /// <param name="from">Path start as 'x,y,z'.</param>
     /// <param name="to">Path end as 'x,y,z'.</param>
@@ -513,8 +525,32 @@ public static class NavmeshTools
         for ( int i = 1; i < points.Length; i++ )
             distance += points[i - 1].Distance( points[i] );
 
-        return new { Status = path.Status.ToString(), WaypointCount = points.Length, Distance = MathF.Round( distance, 1 ), Waypoints = points };
+        var warnings = new List<string>();
+        if ( Moved( navMesh, start, points[0] ) ) warnings.Add( MovedWarning( "start", start, points[0] ) );
+        // A partial path ends short of the target anyway, as its Status says
+        if ( path.Status == NavMeshPathStatus.Complete && Moved( navMesh, target, points[^1] ) ) warnings.Add( MovedWarning( "end", target, points[^1] ) );
+
+        return new
+        {
+            Status = path.Status.ToString(),
+            WaypointCount = points.Length,
+            Distance = MathF.Round( distance, 1 ),
+            Waypoints = points,
+            StartOffset = MathF.Round( Sideways( start, points[0] ), 1 ),
+            EndOffset = MathF.Round( Sideways( target, points[^1] ), 1 ),
+            Warnings = warnings.Count > 0 ? warnings : null,
+        };
     }
+
+    private static float Sideways( Vector3 a, Vector3 b ) => (a - b).WithZ( 0 ).Length;
+
+    // The navmesh stops an agent radius and up to a 4 unit cell short of an edge or a wall, so a point right at one
+    // moves that far (measured: 20 at radius 16, 44 at 40). Up and down, a point may be given at eye height
+    private static bool Moved( NavMesh navMesh, Vector3 given, Vector3 at ) =>
+        Sideways( given, at ) > navMesh.AgentRadius + 5f || MathF.Abs( given.z - at.z ) > navMesh.AgentHeight;
+
+    private static string MovedWarning( string end, Vector3 given, Vector3 at ) =>
+        $"The {end} {given} isn't on the navmesh: the path uses {at}, {Sideways( given, at ):0.#} units sideways and {MathF.Abs( given.z - at.z ):0.#} up or down from it, which may be across a wall or on another level - give a point on walkable ground (navmesh_sample_grid shows where it is), or run navmesh_generate if the ground there is new";
 
     private static NavMesh EnabledNavMesh()
     {

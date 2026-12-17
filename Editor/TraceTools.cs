@@ -67,8 +67,9 @@ public static class TraceTools
         string ignoreId = "", TriggerMode triggers = TriggerMode.Ignore )
     {
         var (a, b) = (RequireVector( "from", from ), RequireVector( "to", to ));
+        var scene = ReadScene();
 
-        var t = Filtered( ReadScene().Trace.Ray( a, b ), withAnyTags, withoutTags, ignoreId, triggers );
+        var t = Filtered( scene.Trace.Ray( a, b ), withAnyTags, withoutTags, Ignored( scene, ignoreId ), triggers );
         return Result( t.Run(), a );
     }
 
@@ -91,8 +92,9 @@ public static class TraceTools
         var (a, b) = (RequireVector( "from", from ), RequireVector( "to", to ));
         RequireFinite( "radius", radius );
         if ( radius <= 0 ) throw new Exception( "radius must be above 0 - use trace_ray for a zero-width trace" );
+        var scene = ReadScene();
 
-        var t = Filtered( ReadScene().Trace.Sphere( radius, a, b ), withAnyTags, withoutTags, ignoreId, triggers );
+        var t = Filtered( scene.Trace.Sphere( radius, a, b ), withAnyTags, withoutTags, Ignored( scene, ignoreId ), triggers );
         return Result( t.UseHitPosition().Run(), a, true );
     }
 
@@ -120,14 +122,15 @@ public static class TraceTools
         RequirePositive( "size", box );
         var angles = OptionalVector<Angles>( "rotation", rotation, "an axis-aligned box" );
 
-        var t = ReadScene().Trace.Ray( a, b ).Size( box );
+        var scene = ReadScene();
+        var t = scene.Trace.Ray( a, b ).Size( box );
         if ( angles is { } r )
         {
             RequireFinite( "rotation", r.pitch, r.yaw, r.roll );
             t = t.Rotated( r.ToRotation() );
         }
 
-        return Result( Filtered( t, withAnyTags, withoutTags, ignoreId, triggers ).UseHitPosition().Run(), a, true );
+        return Result( Filtered( t, withAnyTags, withoutTags, Ignored( scene, ignoreId ), triggers ).UseHitPosition().Run(), a, true );
     }
 
     /// <summary>
@@ -147,6 +150,7 @@ public static class TraceTools
             throw new Exception( $"Give between 1 and {MaxRays} rays - split a larger batch into several calls" );
 
         var scene = ReadScene();
+        var ignored = Ignored( scene, ignoreId );
         var results = new List<object>( rays.Length );
 
         for ( var i = 0; i < rays.Length; i++ )
@@ -155,7 +159,7 @@ public static class TraceTools
             var a = RequireVector( $"rays[{i}].From", rays[i].From );
             var b = RequireVector( $"rays[{i}].To", rays[i].To );
 
-            var t = Filtered( scene.Trace.Ray( a, b ), withAnyTags, withoutTags, ignoreId, triggers );
+            var t = Filtered( scene.Trace.Ray( a, b ), withAnyTags, withoutTags, ignored, triggers );
             results.Add( Result( t.Run(), a ) );
         }
 
@@ -187,13 +191,14 @@ public static class TraceTools
         var points = GridPoints( Point( "center", center ), Vector<Vector2>( "size", size ), columns, rows, height );
 
         var scene = ReadScene();
+        var ignored = Ignored( scene, ignoreId );
         var heights = new float?[points.Length];
         var slopes = new float?[points.Length];
         var hitIds = new Guid?[points.Length];
 
         for ( var i = 0; i < points.Length; i++ )
         {
-            var r = Filtered( scene.Trace.Ray( points[i] + Vector3.Up * height, points[i] - Vector3.Up * height ), withAnyTags, withoutTags, ignoreId, triggers ).Run();
+            var r = Filtered( scene.Trace.Ray( points[i] + Vector3.Up * height, points[i] - Vector3.Up * height ), withAnyTags, withoutTags, ignored, triggers ).Run();
             if ( !r.Hit ) continue;
 
             heights[i] = r.EndPosition.z;
@@ -218,11 +223,19 @@ public static class TraceTools
         return result;
     }
 
-    static SceneTrace Filtered( SceneTrace t, string[] withAnyTags, string[] withoutTags, string ignoreId, TriggerMode triggers )
+    // In the traced scene only: an object of another open scene would be accepted and nothing ignored
+    static GameObject Ignored( Scene scene, string ignoreId )
+    {
+        if ( string.IsNullOrWhiteSpace( ignoreId ) ) return null;
+        if ( !Guid.TryParse( ignoreId, out var guid ) ) throw new Exception( $"ignoreId '{ignoreId}' isn't a guid - scene_tree and find_game_objects show object ids" );
+        return ObjectIn( scene, "ignoreId", guid );
+    }
+
+    static SceneTrace Filtered( SceneTrace t, string[] withAnyTags, string[] withoutTags, GameObject ignored, TriggerMode triggers )
     {
         if ( withAnyTags is { Length: > 0 } ) t = t.WithAnyTags( withAnyTags );
         if ( withoutTags is { Length: > 0 } ) t = t.WithoutTags( withoutTags );
-        if ( !string.IsNullOrWhiteSpace( ignoreId ) ) t = t.IgnoreGameObjectHierarchy( FindByGuid( ignoreId ) );
+        if ( ignored is not null ) t = t.IgnoreGameObjectHierarchy( ignored );
 
         return triggers switch
         {

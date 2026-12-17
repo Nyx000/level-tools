@@ -43,7 +43,9 @@ public static class PrefabTools
         var before = new { Id = go.Id, WasInstanceOf = go.IsPrefabInstance ? OutermostRoot( go ).PrefabInstanceSource : null };
         var writeBack = exists && EditorUtility.Prefabs.IsOuterMostPrefabRoot( go ) && SamePrefab( go.PrefabInstanceSource, rel );
 
-        if ( exists && !writeBack )
+        if ( writeBack )
+            RefuseSelfContaining( go, go );
+        else if ( exists )
             RefuseHeld( path, rel );
 
         Directory.CreateDirectory( Path.GetDirectoryName( full ) );
@@ -116,6 +118,16 @@ public static class PrefabTools
         throw new Exception( $"'{path}' is in use in open scenes, nested instances counted ({where}); a rewritten prefab would leave them unlinked - delete or prefab_break the instances and close the prefab's tab first, or give the id of an instance's outermost root to write it back" );
     }
 
+    // Asked before anything is written. For a whole instance the engine refuses this itself, with only a console warning;
+    // for an object inside one it doesn't, and would write a prefab that holds itself
+    static void RefuseSelfContaining( GameObject go, GameObject root )
+    {
+        var inner = go.GetAllObjects( false ).FirstOrDefault( x => x != root && x.IsPrefabInstanceRoot && SamePrefab( x.PrefabInstanceSource, root.PrefabInstanceSource ) );
+        if ( inner is null ) return;
+
+        throw new Exception( $"'{inner.Name}' {inner.Id} is another instance of '{root.PrefabInstanceSource}' inside what would be written, and a prefab can't contain itself - move or delete it, or unlink it with prefab_break, first" );
+    }
+
     const int LoadWaitSeconds = 10;
 
     // The engine can leave a new prefab a load promise whose late load, from the compiled placeholder, empties it until
@@ -178,11 +190,13 @@ public static class PrefabTools
 
     /// <summary>
     /// Show how a prefab instance differs from its prefab: the properties overridden on each object and
-    /// component, and the objects and components added to the instance. Give any object in the instance;
+    /// component, and the objects and components added to the instance or removed from it. Give any object in the instance;
     /// the report covers the whole outermost instance. Each entry gives its object's Name and Path, the names
     /// from the instance root down, e.g. 'Present/Bow' ('' for the root). A transform override is named
     /// Position, Rotation or Scale, the parent-relative value the prefab file stores. Position, rotation,
-    /// scale and name on the instance root are not counted, as in the inspector.
+    /// scale and name on the instance root are not counted, as in the inspector. What was removed is no longer in the
+    /// scene, so it is given as the prefab has it: PrefabId is its id in the prefab file, and an object removed with all
+    /// under it is one entry. IsModified with every list empty means children were moved or reordered.
     /// </summary>
     /// <param name="id">Id of any game object in the instance, from scene_tree or prefab_get_instances.</param>
     [McpTool.ReadOnly( "prefab_get_overrides" )]
@@ -193,8 +207,12 @@ public static class PrefabTools
 
     /// <summary>
     /// Write an instance's overrides back into its prefab file, so every instance picks them up. On the
-    /// outermost root the whole instance is written; on an object inside it, only that part; on an object
-    /// added to the instance (prefab_get_overrides lists them), it is added to the prefab with its children. The file
+    /// outermost root the whole instance is written; on an object inside it, only that part (a nested
+    /// prefab's changes go into the outer prefab too, not its own file); on an object
+    /// added to the instance (prefab_get_overrides lists them), it is added to the prefab with its children. Every
+    /// override there is written, not a chosen one, and what was removed from the instance is removed from the prefab. A
+    /// whole instance also writes its root's rotation, scale and name, which prefab_get_overrides leaves out; its position
+    /// stays out. Refused when what would be written holds another instance of the same prefab. The file
     /// is written immediately and the user cannot undo it; the scene is flagged unsaved, as the editor's own
     /// Apply does. Returns the overrides before and after.
     /// </summary>
@@ -217,6 +235,8 @@ public static class PrefabTools
 
         if ( added is not null && added != go )
             throw new Exception( $"{go.Id} is inside {added.Id}, which was added to the instance - apply {added.Id} to add it to the prefab with its children" );
+
+        RefuseSelfContaining( go, root );
 
         using var sceneScope = session.Scene.Push();
 
@@ -288,6 +308,8 @@ public static class PrefabTools
         var overrides = new List<object>();
         var addedObjects = new List<object>();
         var addedComponents = new List<object>();
+        // First: serializing the instance also refreshes the engine's record of its changes, which the rest reads
+        var (removedObjects, removedComponents) = Removed( root );
 
         foreach ( var obj in root.GetAllObjects( false ) )
         {
@@ -332,7 +354,31 @@ public static class PrefabTools
             Overrides = overrides,
             AddedObjects = addedObjects,
             AddedComponents = addedComponents,
+            RemovedObjects = removedObjects,
+            RemovedComponents = removedComponents,
         };
+    }
+
+    // The engine keeps the removals internal, but an instance saves them, as ids in the prefab; only the prefab still has the names
+    static (List<object> Objects, List<object> Components) Removed( GameObject root )
+    {
+        var (objects, components) = (new List<object>(), new List<object>());
+        var ids = (root.Serialize()?["__PrefabInstancePatch"]?["RemovedObjects"] as System.Text.Json.Nodes.JsonArray ?? [])
+            .Select( x => Guid.Parse( x["Id"]["IdValue"].ToString() ) ).ToHashSet();
+        if ( ids.Count == 0 || GameObject.GetPrefab( root.PrefabInstanceSource ) is not { } prefab ) return (objects, components);
+
+        foreach ( var id in ids )
+        {
+            // Everything under a removed object is listed too; the topmost says it all
+            if ( prefab.Scene.Directory.FindByGuid( id ) is { } go )
+            {
+                if ( !ids.Contains( go.Parent.Id ) ) objects.Add( new { PrefabId = id, go.Name, Path = PathFrom( prefab, go ) } );
+            }
+            else if ( prefab.Scene.Directory.FindComponentByGuid( id ) is { } comp && !ids.Contains( comp.GameObject.Id ) )
+                components.Add( new { PrefabId = id, comp.GameObject.Name, Path = PathFrom( prefab, comp.GameObject ), Type = comp.GetType().Name } );
+        }
+
+        return (objects, components);
     }
 
     static IEnumerable<string> OverriddenProperties( SerializedObject so )
