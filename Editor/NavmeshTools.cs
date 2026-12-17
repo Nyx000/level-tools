@@ -545,9 +545,10 @@ public static class NavmeshTools
     private static float Sideways( Vector3 a, Vector3 b ) => (a - b).WithZ( 0 ).Length;
 
     // The navmesh stops an agent radius and up to a 4 unit cell short of an edge or a wall, so a point right at one
-    // moves that far (measured: 20 at radius 16, 44 at 40). Up and down, a point may be given at eye height
+    // moves that far, and one right at a corner that far both ways (measured at radius 16: 20 and 28.3). Up and down, a
+    // point may be given at eye height
     private static bool Moved( NavMesh navMesh, Vector3 given, Vector3 at ) =>
-        Sideways( given, at ) > navMesh.AgentRadius + 5f || MathF.Abs( given.z - at.z ) > navMesh.AgentHeight;
+        Sideways( given, at ) > (navMesh.AgentRadius + 4f) * 1.42f || MathF.Abs( given.z - at.z ) > navMesh.AgentHeight;
 
     private static string MovedWarning( string end, Vector3 given, Vector3 at ) =>
         $"The {end} {given} isn't on the navmesh: the path uses {at}, {Sideways( given, at ):0.#} units sideways and {MathF.Abs( given.z - at.z ):0.#} up or down from it, which may be across a wall or on another level - give a point on walkable ground (navmesh_sample_grid shows where it is), or run navmesh_generate if the ground there is new";

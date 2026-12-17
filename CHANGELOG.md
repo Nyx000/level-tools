@@ -6,7 +6,7 @@
 - README: a section on jobs the editor's own tools already do (a Hammer map, a shot from a set viewpoint, screenshot alpha, colliders on spawned models, selection).
 - Descriptions: `terrain_create` says a timeout on a big terrain may still have made it; `terrain_set_height` gives the falloff band a bank of a given angle needs; `terrain_paint_material` how to base-coat a whole terrain; `mesh_bevel_edges` how to get a true mitre round a recess; `mesh_set_vertex_color` that colour can't lighten a material; the mesh toolset points Hammer maps to the hammer tools. Mesh edits that return indices name a tool that takes them.
 - Trace tools refuse an `ignoreId` that isn't in the traced scene. One from another open scene was accepted and nothing was ignored.
-- `prefab_apply`, and `prefab_create` writing an instance back, refuse when a prefab would end up holding itself. The engine skipped the write, or for an object inside the instance made it, and the tool reported success either way.
+- `prefab_apply`, and `prefab_create` writing an instance back, refuse when a prefab would end up holding itself. The engine skips that write with only a console warning, and the tool reported success.
 - `prefab_get_overrides` lists `RemovedObjects` and `RemovedComponents`; `prefab_apply` and `prefab_revert` return them too.
 - `navmesh_query_path` returns `StartOffset` and `EndOffset`, how far the path's ends are from the points given, and `Warnings` when one was moved further than the edge of the ground explains, or to another level.
 - `navmesh_set_agent` rebuilds the navmesh over the next frames, after an undo or redo too, unless it is off or its generation is deferred. `navmesh_generate` still waits for it.

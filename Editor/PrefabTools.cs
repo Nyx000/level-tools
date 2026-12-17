@@ -119,7 +119,7 @@ public static class PrefabTools
     }
 
     // Asked before anything is written. For a whole instance the engine refuses this itself, with only a console warning;
-    // for an object inside one it doesn't, and would write a prefab that holds itself
+    // its code for an object inside one has no such check
     static void RefuseSelfContaining( GameObject go, GameObject root )
     {
         var inner = go.GetAllObjects( false ).FirstOrDefault( x => x != root && x.IsPrefabInstanceRoot && SamePrefab( x.PrefabInstanceSource, root.PrefabInstanceSource ) );
