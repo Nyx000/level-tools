@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Editor;
 using Editor.Mcp;
@@ -57,6 +60,9 @@ public static class ImportTools
         string shader = "", string[] settings = null, bool overwrite = false, string worldSize = "" )
     {
         var full = NewFile( path, "materials/crate.vmat", overwrite );
+        if ( MaterialSession.Find( AssetSystem.FindByPath( full ) ) is { IsDirty: true } )
+            throw new Exception( $"path '{path}' has unsaved edits in the material editor - save or revert them there first, or pick a new path" );
+
         var rgb = OptionalPoint( "tint", tint, "white" ) ?? Vector3.One;
         var mapping = OptionalVector<Vector2>( "worldSize", worldSize, "the image's own size" );
 
@@ -75,7 +81,7 @@ public static class ImportTools
         if ( emissionStrength != 1 && string.IsNullOrWhiteSpace( emission ) )
             throw new Exception( "emissionStrength needs emission - give emission an image, or 1 for an even glow" );
 
-        var sheet = new Sheet( string.IsNullOrWhiteSpace( shader ) ? StandardShader : shader.Trim() );
+        using var sheet = new Sheet( full, string.IsNullOrWhiteSpace( shader ) ? StandardShader : shader.Trim() );
         var own = sheet.Shader != StandardShader; // another shader keeps its own defaults
         var flat = Numbers( rgb.x, rgb.y, rgb.z );
 
@@ -122,9 +128,9 @@ public static class ImportTools
             sheet.Take( entry );
 
         if ( mapping is { } size )
-            sheet.Attributes = Invariant( $"\tSystemAttributes\n\t{{\n\t\tWorldMappingWidth \"{size.x:0}\"\n\t\tWorldMappingHeight \"{size.y:0}\"\n\t}}\n" );
+            sheet.MapWorld( size );
 
-        var (asset, error) = await Compile( full, sheet.Text );
+        var (asset, error) = await sheet.Compile();
         var result = new Dictionary<string, object> { ["Path"] = AssetsRelative( full ), ["Shader"] = sheet.Shader, ["Compiled"] = asset is not null, ["Error"] = error };
 
         if ( asset is not null && sheet.Wrote( "TextureColor" ) && sheet.BindsColor && !await ColorLoaded( asset.Path ) )
@@ -135,11 +141,15 @@ public static class ImportTools
 
     const int TextureWaitSeconds = 10;
 
-    // Right after a compile the loaded material can have no colour texture for a few frames
+    // Right after a compile the loaded material can have no colour texture for a few frames, and one that was loaded
+    // before keeps its old textures until a frame is drawn. Each wait ends in a later frame, so two have one between them
     static async Task<bool> ColorLoaded( string path )
     {
-        for ( RealTimeSince waited = 0; waited < TextureWaitSeconds; await Task.Delay( 20 ) )
+        await Task.Delay( 20 );
+
+        for ( RealTimeSince waited = 0; waited < TextureWaitSeconds; )
         {
+            await Task.Delay( 20 );
             if ( Material.Load( path )?.GetTexture( "g_tColor" ) is not null )
                 return true;
         }
@@ -150,84 +160,125 @@ public static class ImportTools
     const string StandardShader = "shaders/standard.shader";
 
     // A material file being written, checked against what its shader offers: the compiler drops a name it doesn't know
-    // without a word
-    sealed class Sheet
+    // without a word. Only an open material says what that is, so the file is there from the start, and disposing puts back
+    // what was there unless Compile was reached
+    sealed class Sheet : IDisposable
     {
         public string Shader { get; }
-        readonly Borealis.Slang.PassModule _module;
-        readonly Dictionary<string, (int Min, int Max)> _features = [];
-        readonly Dictionary<string, int> _picked = [];
-        Dictionary<string, Input> _inputs = [];
-        readonly Dictionary<string, string> _lines = [];
+        readonly string _full;
+        readonly byte[] _before;
+        readonly bool _hadMeta;
+        readonly MaterialSession _session;
+        bool _kept;
+        Offer _offer;
 
-        // An input as the material editor describes it (MaterialEditorDescription's variable lines)
-        sealed record Input( int Register, string Ui, float[] Min, float[] Max, string Ending );
-        const int TextureRegister = 7, FloatRegister = 3;
+        // What MaterialSession.Schema holds, by the names it has there. Its type is in an assembly the editor doesn't
+        // reference, and a project that has to add one stops compiling when the engine moves it
+        sealed record Offer( Feature[] Features, Input[] Properties, Pack[] Packs );
+        sealed record Feature( string Name, int Min, int Max );
+        sealed record Input( string Name, string Type, string Ui, float[] Min, float[] Max, Source Texture );
+        sealed record Source( string FileEnding );
+        sealed record Pack( string Name );
 
-        // Written inside the layer, after the inputs
-        public string Attributes { get; set; } = "";
-
-        public Sheet( string shader )
+        public Sheet( string full, string shader )
         {
-            // A name standing for another (complex for standard) compiles as that one's material
-            Shader = Borealis.Shaders.ShaderAliases.Resolve( shader );
+            Shader = Regex.Replace( shader, @"^(shaders/)?(standard|complex|simple|generic)(\.shader)?$", StandardShader, RegexOptions.IgnoreCase );
+            _full = full;
+            _before = File.Exists( full ) ? File.ReadAllBytes( full ) : null;
+            _hadMeta = File.Exists( full + ".meta" );
 
-            // Inputs are in the shader's source now: a Slang .shader_c's schema is empty, and an old VFX one won't load
-            var path = Shader.EndsWith( ".shader" ) ? Sandbox.FileSystem.Mounted.GetFullPath( Shader ) : null;
-            if ( path is null )
-                throw new Exception( $"shader '{shader}' isn't a shader - give one like 'shaders/glass.shader'; asset_search with type 'shader' lists them" );
-
-            // A VFX shader is read as the module the material compiler converts it to
-            var text = File.ReadAllText( path );
-            if ( Borealis.Slang.ShaderFormat.IsVfxSource( text ) )
+            try
             {
-                // The material compiler refuses these the same way (SlangMaterialCompiler), after writing the file
-                if ( Borealis.Slang.PassConverter.Refuse( text ) is { } reason )
-                    throw new Exception( $"shader '{shader}' can't be used: {reason}. Use a Slang shader; asset_search with type 'shader' lists them" );
-                text = Borealis.Slang.PassConverter.ConvertStandalone( text, Path.GetFileNameWithoutExtension( path ) );
+                Directory.CreateDirectory( Path.GetDirectoryName( full ) );
+                File.WriteAllText( full, MaterialDocument.Create( Shader ).Text );
+                _session = MaterialSession.Open( AssetSystem.RegisterFile( full ) ) ?? throw new Exception( $"The asset system didn't take '{AssetsRelative( full )}'" );
+                _session.Document.Reload(); // one the material editor has open still holds the old text
+
+                if ( !_session.HasSchema )
+                {
+                    // Only a compile says why: SchemaError calls a shader it can't convert missing
+                    _session.TrySave();
+                    throw new Exception( $"shader '{shader}' isn't a shader a material can use: {_session.Error ?? _session.SchemaError}. Give one like 'shaders/glass.shader'; asset_search with type 'shader' lists them" );
+                }
+
+                ReadOffer();
             }
-
-            _module = Borealis.Slang.PassModule.FromText( path, text, [Path.GetDirectoryName( path ), Editor.FileSystem.Root.GetFullPath( "/core/shaders" )] );
-            BindsColor = Borealis.Slang.MaterialInputs.Read( _module, _picked ).Textures.Any( t => t.Name == "g_tColor" );
-            Describe();
-        }
-
-        // What the material editor shows for the features picked so far: a feature adds inputs (F_SELF_ILLUM) or takes
-        // them away (F_METALNESS_TEXTURE takes g_flMetalness)
-        void Describe()
-        {
-            _inputs = [];
-            foreach ( var line in Borealis.Slang.MaterialEditorDescription.Describe( _module, _picked ).Split( '\n' ) )
+            catch
             {
-                var parts = line.Split( '\t' );
-                var field = parts.Skip( 2 ).Select( x => x.Split( '=', 2 ) ).Where( x => x.Length == 2 ).ToDictionary( x => x[0], x => x[1] );
-
-                if ( parts[0] == "feature" )
-                    _features.TryAdd( parts[1], (int.Parse( field["min"] ), int.Parse( field["max"] )) );
-                else if ( parts[0] == "variable" )
-                    _inputs[parts[1]] = new Input( int.Parse( field["register"] ), field["ui"], Floats( field["fmin"] ), Floats( field["fmax"] ), field["ending"] );
+                Dispose();
+                throw;
             }
         }
 
-        static float[] Floats( string text ) => text.Split( ' ' ).Select( x => float.Parse( x, CultureInfo.InvariantCulture ) ).ToArray();
+        // For the features set so far: a feature adds inputs (F_SELF_ILLUM) or takes them away (F_METALNESS_TEXTURE takes
+        // g_flMetalness)
+        void ReadOffer()
+        {
+            var schema = typeof( MaterialSession ).GetProperty( "Schema" )?.GetValue( _session );
+            _offer = schema is null ? null : JsonSerializer.Deserialize<Offer>( JsonSerializer.Serialize( schema, schema.GetType() ) );
 
-        public bool Has( string name ) => _features.ContainsKey( name ) || _inputs.ContainsKey( name );
+            if ( _offer is not { Features: not null, Properties: not null, Packs: not null } )
+                throw new Exception( "This s&box build describes shaders in a way Level Tools can't read - look for a newer Level Tools" );
+        }
 
-        public bool NamesFeature( string entry ) => entry?.IndexOf( '=' ) is > 0 and var at && _features.ContainsKey( entry[..at].Trim() );
+        public void Dispose()
+        {
+            if ( !_kept && _before is not null ) File.WriteAllBytes( _full, _before );
+            if ( !_kept ) _session?.Discard();
+            _session?.Release();
+            if ( _kept || _before is not null ) return;
 
-        public bool Wrote( string name ) => _lines.ContainsKey( name );
+            File.Delete( _full );
+            if ( !_hadMeta ) File.Delete( _full + ".meta" );
+        }
+
+        public async Task<(Asset Asset, string Error)> Compile()
+        {
+            if ( !_session.TrySave() ) throw new Exception( _session.Error );
+            _kept = true;
+
+            // In full: saving compiles only what the file's text changed, and an image can have changed under its name
+            var (asset, error) = await ImportTools.Compile( _full, x => x.Compile( true ) );
+            if ( asset is not null ) ReloadTextures( asset );
+            return (asset, error);
+        }
+
+        // A texture is named by the settings it's made with, not its pixels, and the renderer keeps what it loaded under a
+        // name. The material editor reloads one after a change to its image; a compile doesn't
+        static void ReloadTextures( Asset material )
+        {
+            var reload = typeof( Material ).GetMethod( "ReloadTextureFile", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public )
+                ?? throw new Exception( $"'{material.Path}' is compiled, but this s&box build has no Material.ReloadTextureFile: an image changed under the same name shows its old picture until the editor restarts. Look for a newer Level Tools" );
+
+            foreach ( var texture in material.GetReferences( false ).Where( x => x.AssetType == AssetType.Texture ) )
+                reload.Invoke( null, [texture.Path] );
+        }
+
+        Feature FeatureNamed( string name ) => _offer.Features.FirstOrDefault( x => x.Name == name );
+        Input InputNamed( string name ) => _offer.Properties.FirstOrDefault( x => x.Name == name );
+
+        public bool Has( string name ) => FeatureNamed( name ) is not null || InputNamed( name ) is not null;
+
+        public bool NamesFeature( string entry ) => entry?.IndexOf( '=' ) is > 0 and var at && FeatureNamed( entry[..at].Trim() ) is not null;
+
+        public bool Wrote( string name ) => _session.Document.Get( name ) is not null;
 
         // The texture a colour input fills; a shader without it has nothing to wait for
-        public bool BindsColor { get; }
+        public bool BindsColor => _offer.Packs.Any( x => x.Name == "g_tColor" );
+
+        public void MapWorld( Vector2 size )
+        {
+            _session.Document.Set( "WorldMappingWidth", Invariant( $"{size.x:0}" ), "SystemAttributes" );
+            _session.Document.Set( "WorldMappingHeight", Invariant( $"{size.y:0}" ), "SystemAttributes" );
+        }
 
         public void Set( string name, string value, string from )
         {
             if ( !Has( name ) ) throw new Exception( $"{from} isn't something {Shader} takes: it has no {name}. {Offers}" );
-            if ( !_lines.TryAdd( name, value ) ) throw new Exception( $"settings sets {name}, which is set already - give it once" );
+            if ( Wrote( name ) ) throw new Exception( $"settings sets {name}, which is set already - give it once" );
 
-            if ( !_features.ContainsKey( name ) ) return;
-            _picked[name] = int.Parse( value );
-            Describe();
+            _session.Document.Set( name, value );
+            if ( FeatureNamed( name ) is not null ) ReadOffer();
         }
 
         public void Take( string entry )
@@ -237,13 +288,13 @@ public static class ImportTools
 
             var (name, value) = (entry[..at].Trim(), entry[(at + 1)..].Trim());
 
-            if ( _features.TryGetValue( name, out var feature ) )
+            if ( FeatureNamed( name ) is { } feature )
             {
                 if ( !int.TryParse( value, out var pick ) || pick < feature.Min || pick > feature.Max )
                     throw new Exception( $"settings '{entry}': {name} takes {feature.Min} to {feature.Max}" );
             }
-            else if ( _inputs.TryGetValue( name, out var input ) )
-                value = input.Register == TextureRegister ? ImageOrNumber( name, value, "", input.Ending is "normal" or "rough" or "trans" ) : Values( entry, value, input );
+            else if ( InputNamed( name ) is { } input )
+                value = input.Texture is { } texture ? ImageOrNumber( name, value, "", texture.FileEnding is "normal" or "rough" or "trans" ) : Values( entry, value, input );
 
             Set( name, value, "settings" );
         }
@@ -251,21 +302,18 @@ public static class ImportTools
         static string Values( string entry, string value, Input input )
         {
             var parts = value.Split( ',' ).Select( x => float.TryParse( x, NumberStyles.Float, CultureInfo.InvariantCulture, out var n ) ? n : float.NaN ).ToArray();
-            var (low, high) = (input.Min, input.Max);
 
             if ( parts.Length > 4 || !parts.All( float.IsFinite ) || input.Ui == "Color" && parts.Length < 3 )
                 throw new Exception( $"settings '{entry}' needs {(input.Ui == "Color" ? "'r,g,b'" : "one to four numbers with commas")}" );
             for ( var i = 0; i < parts.Length; i++ )
-                if ( parts[i] < low[i] || parts[i] > high[i] )
+                if ( input is { Min: { } low, Max: { } high } && (parts[i] < low[i] || parts[i] > high[i]) )
                     throw new Exception( Invariant( $"settings '{entry}': {parts[i]} is outside {low[i]} to {high[i]}" ) );
 
             var text = parts.Select( x => Invariant( $"{x:0.000000}" ) );
-            return parts.Length == 1 ? (input.Register == FloatRegister ? text.First() : Invariant( $"{parts[0]:0}" )) : $"[{string.Join( ' ', text )}]";
+            return parts.Length == 1 ? (input.Type.StartsWith( "float" ) ? text.First() : Invariant( $"{parts[0]:0}" )) : $"[{string.Join( ' ', text )}]";
         }
 
-        string Offers => $"It takes {string.Join( ", ", _features.Keys.Concat( _inputs.Keys ).Order() )}";
-
-        public string Text => $"Layer0\n{{\n\tshader \"{Shader}\"\n\t{string.Join( "\n\t", _lines.Select( x => x.Key.StartsWith( "F_" ) ? $"{x.Key} {x.Value}" : $"{x.Key} \"{x.Value}\"" ) )}\n{Attributes}}}\n";
+        string Offers => $"It takes {string.Join( ", ", _offer.Features.Select( x => x.Name ).Concat( _offer.Properties.Select( x => x.Name ) ).Order() )}";
     }
 
     /// <summary>
@@ -340,8 +388,10 @@ public static class ImportTools
             nodes.Add( NodeList( "PhysicsShapeList", [$"{{ {kind} name = \"collision\" surface_prop = {Quoted( surface )} {Mesh( solid ?? meshes[0].File )} }}"] ) );
         }
 
-        var (asset, error) = await Compile( full, "<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc29:version{3cec427c-1b0e-4d48-a90a-0436f33a6041} -->\n"
+        Directory.CreateDirectory( Path.GetDirectoryName( full ) );
+        File.WriteAllText( full, "<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc29:version{3cec427c-1b0e-4d48-a90a-0436f33a6041} -->\n"
             + $"{{ rootNode = {{ _class = \"RootNode\" children = [ {string.Join( ",\n", nodes )} ] }} }}\n" );
+        var (asset, error) = await Compile( full, x => x.Compile( true ) );
 
         if ( asset is null )
             return new { Path = AssetsRelative( full ), Compiled = false, Error = error };
@@ -368,11 +418,8 @@ public static class ImportTools
     static readonly string[] Noise = ["Failed to split search path", "describe failed"];
 
     // The asset is null when it didn't compile, with the reason
-    static async Task<(Asset Asset, string Error)> Compile( string full, string text )
+    static async Task<(Asset Asset, string Error)> Compile( string full, Func<Asset, bool> compile )
     {
-        Directory.CreateDirectory( Path.GetDirectoryName( full ) );
-        File.WriteAllText( full, text );
-
         for ( RealTimeSince waited = 0; ; )
         {
             var log = new List<string>();
@@ -388,7 +435,7 @@ public static class ImportTools
             try
             {
                 asset = AssetSystem.RegisterFile( full );
-                ok = asset is not null && asset.Compile( true ) && !asset.IsCompileFailed;
+                ok = asset is not null && compile( asset ) && !asset.IsCompileFailed;
             }
             finally
             {
