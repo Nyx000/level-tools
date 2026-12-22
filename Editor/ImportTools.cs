@@ -170,7 +170,7 @@ public static class ImportTools
         public Sheet( string shader )
         {
             // A name standing for another (complex for standard) compiles as that one's material
-            Shader = Borealis.Source2.Shaders.ShaderAliases.Resolve( shader );
+            Shader = Borealis.Shaders.ShaderAliases.Resolve( shader );
 
             // Inputs are in the shader's source now: a Slang .shader_c's schema is empty, and an old VFX one won't load
             var path = Shader.EndsWith( ".shader" ) ? Sandbox.FileSystem.Mounted.GetFullPath( Shader ) : null;

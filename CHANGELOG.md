@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Needs s&box 26.12.17 or later (tested on 26.12.18), which moved a type `import_material` uses, so earlier versions of Level Tools don't compile there. **When you update, change `Borealis.Source2` to `Borealis.Shaders` in your `.sbproj`'s `AssemblyReferences` and restart the editor:** it reads that list only when it starts.
+
 ## 1.2.0
 
 - Supports s&box 26.12.15 and later (tested on 26.12.15a). 26.12.11 removed libraries, so Level Tools is now a source drop-in: copy `Editor/` into your game as `Editor/leveltools` (see the README's Install section), and it compiles into the game's editor assembly. The Library Manager route is gone.
