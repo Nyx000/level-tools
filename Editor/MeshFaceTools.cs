@@ -15,18 +15,21 @@ public static class MeshFaceTools
     /// Extrude faces: move them out and join them to where they were with new side faces. By default
     /// they move along their average normal by distance; offset moves them by an exact local vector
     /// instead. Side faces take texture scale and axes from the faces they stand on. The user can undo this. Returns the moved and the new side faces' indices,
-    /// to extrude again or paint the sides with mesh_set_face_material.
+    /// to extrude again or paint the sides with mesh_set_face_material, and Picked, the faces it was given or found (the first 64; PickedTotal counts them all).
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="faces">Face indices from mesh_get_info.</param>
     /// <param name="distance">How far to move the faces along their average normal. Negative pushes them in.</param>
     /// <param name="offset">Exact offset as 'x,y,z' in the object's local space. Overrides distance.</param>
+    /// <param name="facing">Instead of faces: every face that faces this way, in the object's own space: up, down, +x, -x, +y, -y, all, or a direction 'x,y,z'; within 5 degrees.</param>
+    /// <param name="inside">Instead of faces, or with facing to narrow it: a box in the object's own space as two corners 'x,y,z;x,y,z'; only faces wholly in it are picked.</param>
     [McpTool( "mesh_extrude_faces" )]
-    public static object ExtrudeFaces( string id, int[] faces, float distance = 50f, string offset = "" )
+    public static object ExtrudeFaces( string id, int[] faces = null, float distance = 50f, string offset = "", string facing = "", string inside = "" )
     {
         var exact = McpHelpers.OptionalPoint( "offset", offset, "distance along the average normal" );
         var (component, session) = ForEdit( id );
-        var handles = Faces( component.Mesh, faces );
+        var handles = Faces( component.Mesh, faces, facing, inside );
+        var picked = Indices( handles );
 
         RequireFinite( "distance", distance );
         if ( exact is { } o )
@@ -43,22 +46,26 @@ public static class MeshFaceTools
             return (newFaces, connecting);
         } );
 
-        return new { Id = component.GameObject.Id, Offset = move, Faces = Indices( moved ), SideFaces = Indices( sides ), Mesh = Counts( component.Mesh ) };
+        return new { Id = component.GameObject.Id, Offset = move, Faces = Indices( moved ), SideFaces = Indices( sides ), Mesh = Counts( component.Mesh ),
+            Picked = Capped( picked ), PickedTotal = picked.Length };
     }
 
     /// <summary>
     /// Delete faces, leaving a hole with open edges. Vertices no face uses any more go too. The user can
     /// undo this. Indices of other faces can change - call mesh_get_info again before the next edit. Returns RimEdges,
     /// the hole's open edges (the first 64; RimEdgesTotal counts them all), which mesh_bridge_edges, mesh_extend_edges
-    /// and mesh_add_face take as they are.
+    /// and mesh_add_face take as they are, and Picked, the faces removed by their old indices (the first 64; Removed counts them all).
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="faces">Face indices from mesh_get_info.</param>
+    /// <param name="facing">Instead of faces: every face that faces this way, in the object's own space: up, down, +x, -x, +y, -y, all, or a direction 'x,y,z'; within 5 degrees.</param>
+    /// <param name="inside">Instead of faces, or with facing to narrow it: a box in the object's own space as two corners 'x,y,z;x,y,z'; only faces wholly in it are picked.</param>
     [McpTool( "mesh_remove_faces" )]
-    public static object RemoveFaces( string id, int[] faces )
+    public static object RemoveFaces( string id, int[] faces = null, string facing = "", string inside = "" )
     {
         var (component, session) = ForEdit( id );
-        var handles = Faces( component.Mesh, faces );
+        var handles = Faces( component.Mesh, faces, facing, inside );
+        var picked = Indices( handles );
 
         var rim = Edit( session, component, "Remove Faces", mesh =>
         {
@@ -73,7 +80,8 @@ public static class MeshFaceTools
                 .Where( e => e.IsValid && mesh.IsEdgeOpen( e ) ).Select( e => FullEdge( mesh, e ).Index ).Distinct().ToArray();
         } );
 
-        return new { Id = component.GameObject.Id, Removed = handles.Length, Mesh = Counts( component.Mesh ), RimEdges = Capped( rim ), RimEdgesTotal = rim.Length };
+        return new { Id = component.GameObject.Id, Removed = handles.Length, Mesh = Counts( component.Mesh ), RimEdges = Capped( rim ), RimEdgesTotal = rim.Length,
+            Picked = Capped( picked ) };
     }
 
     /// <summary>
