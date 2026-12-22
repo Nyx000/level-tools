@@ -49,6 +49,7 @@ public class RaySpec
 public static class TraceTools
 {
     const int MaxRays = 256;
+    const float BoxSkin = 0.05f;
 
     /// <summary>
     /// Trace a ray through the open scene's physics and report the first thing it hits, with tag,
@@ -102,8 +103,8 @@ public static class TraceTools
     /// Sweep a box from one point to another and report the first thing it touches - checks whether a
     /// footprint fits before placing something. Position is the box's centre where it stopped and Contact a
     /// point it touched (any one of them where faces or edges meet flat), left out when it
-    /// StartedSolid. On terrain a box can report StartedSolid though it starts clear of the ground (engine): start it
-    /// higher, or use trace_sphere_cast. Filters as trace_ray.
+    /// StartedSolid. The box is drawn in by 0.05 a side, so one resting on a floor or against a wall starts clear.
+    /// Filters as trace_ray.
     /// </summary>
     /// <param name="from">Sweep start (box centre) as 'x,y,z'.</param>
     /// <param name="to">Sweep end as 'x,y,z'.</param>
@@ -123,7 +124,9 @@ public static class TraceTools
         var angles = OptionalVector<Angles>( "rotation", rotation, "an axis-aligned box" );
 
         var scene = ReadScene();
-        var t = scene.Trace.Ray( a, b ).Size( box );
+        // As PlayerController's move tests. It also keeps a box at a tidy position off a terrain's triangle edges, where
+        // the engine misreports StartedSolid from any height
+        var t = scene.Trace.Ray( a, b ).Size( box - Vector3.Min( box / 2, 2 * BoxSkin ) );
         if ( angles is { } r )
         {
             RequireFinite( "rotation", r.pitch, r.yaw, r.roll );
