@@ -16,19 +16,11 @@ Level Tools is source code you drop into your game project. It compiles into the
 
 1. Download `level-tools-<version>-editor.zip` from the [releases page](https://github.com/Nyx000/level-tools/releases), or clone this repository.
 2. Copy the zip's `Editor` folder (or the clone's `Editor` folder) to `<your game>/Editor/leveltools`, so that `<your game>/Editor/leveltools/TerrainTools.cs` exists.
-3. In your game's `.sbproj`, add the two assemblies `ImportTools.cs` uses to `Metadata.Compiler.AssemblyReferences`, merging into the `Compiler` block if there is one:
-
-   ```json
-   "Metadata": {
-     "Compiler": {
-       "AssemblyReferences": [ "Borealis.Slang", "Borealis.Shaders" ]
-     }
-   }
-   ```
-
-4. Restart the editor, or let it recompile. MCP must be on in Project Settings > AI > Enable MCP Communication (it is by default). Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `scenecompile`, `project`, `player` and `import` toolsets. An agent reaches the tools through `search_tools`, `describe_toolset` and `call_tool`.
+3. Restart the editor, or let it recompile. MCP must be on in Project Settings > AI > Enable MCP Communication (it is by default). Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `scenecompile`, `project`, `player` and `import` toolsets. An agent reaches the tools through `search_tools`, `describe_toolset` and `call_tool`.
 
 ### Keeping it updated
+
+Level Tools before 1.3 asked for the Borealis names (`Borealis.Slang` with `Borealis.Shaders` or `Borealis.Source2`) in your `.sbproj`'s `AssemblyReferences`. It no longer uses them: take them out, unless your own code does.
 
 To update a copy, delete `Editor/leveltools` and copy the new `Editor` folder in its place, so files Level Tools has removed don't stay behind. To follow the repository instead, clone it and link the folder rather than copying it, then `git pull` to update. From the game's root, in a Windows command prompt:
 
@@ -182,10 +174,6 @@ Level Tools adds to the editor's MCP tools and doesn't repeat them. A few jobs c
 - **Screenshots carry alpha.** `camera_screenshot` returns RGBA. Hair, fur and other cut-out or blended surfaces can leave pixels half transparent, which an image viewer shows against white. Flatten the image onto an opaque background before judging it.
 - **A model you can collide with.** `spawn_model` and `spawn_models` add a `ModelRenderer` only, so the player and traces pass through the result. Read the ids it returns and give each a `ModelCollider` with `add_component`, or a `BoxCollider` for a model with no physics shape of its own, such as `models/dev/box.vmdl`. Check it with `trace_ray`.
 - **Pointing at a part.** `get_selection` reads what the person has selected in the editor, and `set_selection` selects objects for them to look at, which is quicker than describing where something is.
-
-## Building outside the editor
-
-The editor compiles Level Tools as part of your game's editor assembly. The IDE project file the engine generates (`<game>.editor.csproj`) leaves out two references Level Tools needs, so for `dotnet build` or tests add `<Reference Include=".../bin/managed/Borealis.Slang.dll"/>` and the same for `Borealis.Shaders.dll` to that file, and add them again after each regeneration.
 
 ## Changed since 1.0
 
