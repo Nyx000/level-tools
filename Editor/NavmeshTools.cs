@@ -136,7 +136,8 @@ public static class NavmeshTools
     /// Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder
     /// between two points near the navmesh. The object sits at the midpoint. The user can undo this.
     /// Returns the new object's id and its link type. Warnings has a line for each end too far from the navmesh to
-    /// connect to it, against the navmesh as built now; it is null, not checked, when none is built or one is building.
+    /// connect to it, against the navmesh as built now, and for a drop one when an agent of the navmesh's size can't
+    /// leave its start (on a slope, inside something) or may stop short of its end (against a sill). It is null, not checked, when no navmesh is built or one is building.
     /// </summary>
     /// <param name="start">Link start in world space as 'x,y,z'.</param>
     /// <param name="end">Link end in world space as 'x,y,z'.</param>
@@ -166,24 +167,80 @@ public static class NavmeshTools
         if ( linkType is not null ) link.Type = linkType;
 
         return new { Id = go.Id, Name = go.Name, Parent = ParentOf( go ), Position = go.WorldPosition, Start = a, End = b, Bidirectional = link.IsBiDirectional,
-            Type = link.Type?.ResourceName, Warnings = LinkWarnings( session.Scene.NavMesh, link, a, b ) };
+            Type = link.Type?.ResourceName, Warnings = LinkWarnings( session.Scene, link, a, b ) };
     }
 
-    private static string[] LinkWarnings( NavMesh navMesh, NavMeshLink link, Vector3 start, Vector3 end )
+    private static string[] LinkWarnings( Scene scene, NavMeshLink link, Vector3 start, Vector3 end )
     {
+        var navMesh = scene.NavMesh;
         // Wider than any world, so null means no navmesh at all
         const float anywhere = 1_000_000f;
         if ( !navMesh.IsEnabled || navMesh.IsGenerating || navMesh.IsDirty || navMesh.GetClosestPoint( start, anywhere ) is null )
             return null;
 
-        // The engine's own test for an end: a box a step tall or more, then the radius sideways only
+        // The engine's own test for an end: a box a step tall or more, then the radius sideways only. Its answer,
+        // WorldStartPositionOnNavmesh, comes with the next navigation update
         var radius = link.ConnectionRadius;
         var reach = new Vector3( radius, radius, MathF.Max( radius, navMesh.AgentStepSize ) );
-        bool Connects( Vector3 p ) => navMesh.GetClosestPoint( new BBox( p - reach, p + reach ) ) is { } hit && (hit - p).WithZ( 0 ).Length <= radius;
+        Vector3? Connected( Vector3 p ) => navMesh.GetClosestPoint( new BBox( p - reach, p + reach ) ) is { } hit && (hit - p).WithZ( 0 ).Length <= radius ? hit : null;
 
-        return new[] { ("start", start), ("end", end) }.Where( e => !Connects( e.Item2 ) )
+        if ( link.Type is not null && link.Type == NavMeshLinkType.Drop && Connected( start ) is { } from && Connected( end ) is { } to )
+            return from.z > to.z && DropFault( scene, from, to ) is { } fault ? [fault] : [];
+
+        return new[] { ("start", start), ("end", end) }.Where( e => Connected( e.Item2 ) is null )
             .Select( e => $"The {e.Item1} {e.Item2} has no navmesh within the link's ConnectionRadius of {radius}, so agents can't use it there; the closest is at {navMesh.GetClosestPoint( e.Item2, anywhere )} - move the end onto it (navmesh_sample_grid shows where it is), or run navmesh_generate if the ground there is new" )
             .ToArray();
+    }
+
+    // What stops a stock NPC as big as the navmesh's agent on a drop between two points on the navmesh: the tests of
+    // NavigationLayer.PrepareDrop, then the fall
+    private static string DropFault( Scene scene, Vector3 start, Vector3 end )
+    {
+        var navMesh = scene.NavMesh;
+        var (radius, step) = (navMesh.AgentRadius, navMesh.AgentStepSize);
+
+        // The skin keeps the box off a terrain's triangle edges, where the engine misreports StartedSolid
+        const float skin = 0.05f;
+        SceneTraceResult Body( Vector3 from, Vector3 to, float bottom = 1, float grow = -skin ) =>
+            scene.Trace.Box( new BBox( new Vector3( -radius - grow, -radius - grow, bottom ), new Vector3( radius + grow, radius + grow, MathF.Max( navMesh.AgentHeight, 2 ) ) ), from, to )
+                .WithoutTags( "trigger" ).Run();
+        static string Name( SceneTraceResult r ) => r.GameObject is { } go ? $"'{go.Name}'" : "something";
+
+        // The navmesh floats up to a few units over the ground an NPC's body stands on
+        var ground = scene.Trace.Ray( start + Vector3.Up, start + Vector3.Down * (step + 4) ).WithoutTags( "trigger" ).Run();
+        if ( ground.Hit ) start = ground.EndPosition + Vector3.Up * 0.2f;
+
+        var stand = Body( start, start );
+        if ( stand.StartedSolid )
+        {
+            return ground.Hit && Vector3.GetAngle( ground.Normal, Vector3.Up ) is > 2 and var slope
+                ? $"The drop starts on a slope of {slope:0} degrees, where stock NPCs refuse to drop: their box starts inside it - start it on flat ground, or on a small level ledge at the edge"
+                : $"The drop starts inside {Name( stand )}, so stock NPCs refuse it - move the start {radius:0.#} units clear of it";
+        }
+
+        var direction = (end - start).WithZ( 0 ).Normal;
+        var outside = end.WithZ( start.z );
+        var reach = radius * 2 + step + 2;
+        var under = -MathF.Max( step, 4 ) - 2;
+        var edge = Body( outside, start, under );
+        if ( edge.StartedSolid ) edge = Body( outside + direction * reach, start, under );
+        var departure = edge.Hit && !edge.StartedSolid ? (edge.EndPosition + direction * 2).WithZ( start.z ) : start;
+        var across = Body( start, departure );
+        if ( across.Hit )
+        {
+            var lift = Vector3.Up * step;
+            var up = Body( start, start + lift );
+            across = up.Hit ? up : Body( start + lift, departure + lift );
+        }
+        if ( edge.StartedSolid || across.Hit )
+            return $"{Name( across.Hit ? across : edge )} stands between the drop's start and the edge, so stock NPCs refuse it - move one of them";
+
+        // Past the ledge the NPC lands that much further out
+        var landing = end + direction * MathF.Max( Vector3.Dot( departure - end, direction ), 0 );
+        var fall = Body( landing.WithZ( start.z ), landing, grow: skin );
+        return fall.StartedSolid || (fall.Hit && fall.EndPosition.z > landing.z + step)
+            ? $"The drop comes down against {Name( fall )}, where an NPC whose NavigationLayer moves it kinematically can stop and give up - move the end {radius:0.#} units clear of it"
+            : null;
     }
 
     // The types the engine ships; a game's own .navlink types aren't offered. Read at call time because each
@@ -310,7 +367,7 @@ public static class NavmeshTools
 
     /// <summary>
     /// Queue navmesh tiles for rebuilding over the next frames - the tile at a position, or every tile
-    /// overlapping a box. For open worlds with deferred generation (navmesh_set_defer_generation). Returns
+    /// overlapping a box. For open worlds with deferred generation (navmesh_set_agent). Returns
     /// at once; not undoable. Needs the scene's navmesh on - navmesh_get_status shows IsEnabled. The rebuild
     /// sets no flag navmesh_get_status or navmesh_sample_grid can read, so check it a few frames later.
     /// </summary>
@@ -360,11 +417,13 @@ public static class NavmeshTools
     }
 
     /// <summary>
+    /// Deprecated, removed in a later release: use navmesh_set_agent with deferGeneration.
     /// Turn deferred navmesh generation on or off for the active scene. When on, loading the scene builds
     /// no tiles and baked data is ignored - generate them on demand with navmesh_generate_tile. Saves with
     /// the scene. The user can undo this.
     /// </summary>
     /// <param name="enabled">True to defer tile generation, false to build every tile on load.</param>
+    [Obsolete( "Use navmesh_set_agent with deferGeneration; navmesh_set_defer_generation is removed in a later release" )]
     [McpTool( "navmesh_set_defer_generation" )]
     public static string SetDeferGeneration( bool enabled = true )
     {
@@ -382,11 +441,12 @@ public static class NavmeshTools
     }
 
     /// <summary>
-    /// Set the size and abilities of the agent the active scene's navmesh is built for; what isn't given stays.
+    /// Set the size and abilities of the agent the active scene's navmesh is built for, and what it is built from: which
+    /// bodies, within which bounds, and with drops, jumps and ladders generated or not; what isn't given stays.
     /// A navmesh that is on rebuilds itself for them over the next frames, the old one answering until then, and
     /// nothing shows when it is done: run navmesh_generate to wait for it. With the navmesh off or generation deferred
     /// nothing is rebuilt, and Next says what to run. The three Max
-    /// settings for drops and jumps only act while the scene's GenerateLinks is on. Saves with the scene. The user can
+    /// settings for drops and jumps only act while generateLinks is on. Saves with the scene. The user can
     /// undo this, which rebuilds it the same way. Returns the settings before and after.
     /// </summary>
     /// <param name="height">Agent height in units, at least 4: how much headroom walkable ground needs.</param>
@@ -396,9 +456,15 @@ public static class NavmeshTools
     /// <param name="maxDrop">Highest ledge a generated link drops off, in units.</param>
     /// <param name="maxJumpDistance">Widest gap a generated link jumps, in units.</param>
     /// <param name="maxJumpHeight">Highest a generated link jumps up, in units.</param>
+    /// <param name="generateLinks">Whether the navmesh makes its own links: drops, jumps, and ladders from box triggers tagged 'ladder'. navmesh_get_status lists them once built; they aren't saved.</param>
+    /// <param name="excludeTags">Leave out bodies with any of these tags; replaces the list, which is 'nonav' by default. An empty list leaves none out.</param>
+    /// <param name="includeTags">Build only from bodies with one of these tags; replaces the list. An empty list takes all.</param>
+    /// <param name="bounds">Build only inside this world box, its corners as 'x,y,z;x,y,z', or 'auto' to fit the geometry again.</param>
+    /// <param name="deferGeneration">True builds no tiles when the scene loads and ignores baked data: make them with navmesh_generate_tile.</param>
     [McpTool( "navmesh_set_agent" )]
     public static object SetAgent( float? height = null, float? radius = null, float? step = null, float? maxSlope = null,
-        float? maxDrop = null, float? maxJumpDistance = null, float? maxJumpHeight = null )
+        float? maxDrop = null, float? maxJumpDistance = null, float? maxJumpHeight = null, bool? generateLinks = null,
+        string[] excludeTags = null, string[] includeTags = null, string bounds = "", bool? deferGeneration = null )
     {
         // The engine keeps any number, and quietly builds with the nearest of these (NavMesh.CreateSettings)
         const float most = 32767 * 4;
@@ -407,8 +473,8 @@ public static class NavmeshTools
             ("height", height, 4, most), ("radius", radius, 0, 508), ("step", step, 0, most), ("maxSlope", maxSlope, 0, 90),
             ("maxDrop", maxDrop, 0, most), ("maxJumpDistance", maxJumpDistance, 0, most), ("maxJumpHeight", maxJumpHeight, 0, most),
         ];
-        if ( given.All( x => x.Value is null ) )
-            throw new Exception( $"Give at least one of {string.Join( ", ", given.Select( x => x.Name ) )} - navmesh_get_status shows them as they are" );
+        if ( given.All( x => x.Value is null ) && generateLinks is null && excludeTags is null && includeTags is null && string.IsNullOrWhiteSpace( bounds ) && deferGeneration is null )
+            throw new Exception( $"Give at least one of {string.Join( ", ", given.Select( x => x.Name ) )}, generateLinks, excludeTags, includeTags, bounds, deferGeneration - navmesh_get_status shows them as they are" );
         foreach ( var (name, value, min, max) in given )
         {
             if ( value is not { } v ) continue;
@@ -420,7 +486,9 @@ public static class NavmeshTools
         var navMesh = session.Scene.NavMesh;
         var before = AgentSettings.Of( navMesh );
         var after = new AgentSettings( height ?? before.Height, radius ?? before.Radius, step ?? before.Step, maxSlope ?? before.MaxSlope,
-            maxDrop ?? before.MaxDrop, maxJumpDistance ?? before.MaxJumpDistance, maxJumpHeight ?? before.MaxJumpHeight );
+            maxDrop ?? before.MaxDrop, maxJumpDistance ?? before.MaxJumpDistance, maxJumpHeight ?? before.MaxJumpHeight,
+            generateLinks ?? before.GenerateLinks, TagsGiven( "excludeTags", excludeTags ) ?? before.ExcludeTags, TagsGiven( "includeTags", includeTags ) ?? before.IncludeTags,
+            string.IsNullOrWhiteSpace( bounds ) ? before.CustomBounds : BoundsGiven( bounds ), deferGeneration ?? before.DeferGeneration );
 
         after.Apply( navMesh );
         session.AddUndo( "NavMesh Agent", () => before.Apply( navMesh ), () => after.Apply( navMesh ) );
@@ -433,15 +501,41 @@ public static class NavmeshTools
         return new { Before = before, After = after, navMesh.GenerateLinks, Next = next };
     }
 
-    private readonly record struct AgentSettings( float Height, float Radius, float Step, float MaxSlope, float MaxDrop, float MaxJumpDistance, float MaxJumpHeight )
+    private static string[] TagsGiven( string name, string[] tags )
+    {
+        if ( tags?.FirstOrDefault( x => string.IsNullOrWhiteSpace( x ) || x.Any( char.IsWhiteSpace ) ) is { } bad )
+            throw new Exception( $"{name}: '{bad}' isn't a tag - give one word each, or an empty list for none" );
+        return tags;
+    }
+
+    // Null is automatic: the engine fits the box to the geometry
+    private static BBox? BoundsGiven( string bounds )
+    {
+        if ( bounds.Trim().Equals( "auto", StringComparison.OrdinalIgnoreCase ) ) return null;
+
+        var corners = bounds.Split( ';' );
+        if ( corners.Length != 2 ) throw new Exception( $"bounds '{bounds}' isn't a box - give two corners as 'x,y,z;x,y,z', or 'auto'" );
+        var (a, b) = (Point( "bounds", corners[0] ), Point( "bounds", corners[1] ));
+        RequireFinite( "bounds", a.x, a.y, a.z, b.x, b.y, b.z );
+        var box = new BBox( Vector3.Min( a, b ), Vector3.Max( a, b ) );
+        RequirePositive( "The size of bounds", box.Size );
+        return box;
+    }
+
+    private readonly record struct AgentSettings( float Height, float Radius, float Step, float MaxSlope, float MaxDrop, float MaxJumpDistance, float MaxJumpHeight,
+        bool GenerateLinks, string[] ExcludeTags, string[] IncludeTags, BBox? CustomBounds, bool DeferGeneration )
     {
         internal static AgentSettings Of( NavMesh m ) =>
-            new( m.AgentHeight, m.AgentRadius, m.AgentStepSize, m.AgentMaxSlope, m.AgentMaxDrop, m.AgentMaxJumpDistance, m.AgentMaxJumpHeight );
+            new( m.AgentHeight, m.AgentRadius, m.AgentStepSize, m.AgentMaxSlope, m.AgentMaxDrop, m.AgentMaxJumpDistance, m.AgentMaxJumpHeight,
+                m.GenerateLinks, m.ExcludedBodies?.TryGetAll().ToArray() ?? [], m.IncludedBodies?.TryGetAll().ToArray() ?? [], m.CustomBounds ? m.Bounds : null, m.DeferGeneration );
 
         internal void Apply( NavMesh m )
         {
             (m.AgentHeight, m.AgentRadius, m.AgentStepSize, m.AgentMaxSlope) = (Height, Radius, Step, MaxSlope);
             (m.AgentMaxDrop, m.AgentMaxJumpDistance, m.AgentMaxJumpHeight) = (MaxDrop, MaxJumpDistance, MaxJumpHeight);
+            (m.GenerateLinks, m.DeferGeneration, m.CustomBounds) = (GenerateLinks, DeferGeneration, CustomBounds is not null);
+            (m.ExcludedBodies, m.IncludedBodies) = (new TagSet( ExcludeTags ), new TagSet( IncludeTags ));
+            if ( CustomBounds is { } box ) m.Bounds = box;
 
             // As the editor's own navmesh settings do. Off, the flag would stay set; deferred, it would queue every tile of an open world
             if ( m.IsEnabled && !m.DeferGeneration ) m.SetDirty();
@@ -453,6 +547,9 @@ public static class NavmeshTools
     /// generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink
     /// counts, disabled components included, and the body tags generation leaves out (ExcludedBodies) or keeps only (IncludedBodies, empty for all). Lists the agents with their game object ids and whether each
     /// is enabled, and the links with their game object ids, whether each is enabled, Type (null for a plain link) and world Start and End.
+    /// IsGenerated marks a link the navmesh made (generateLinks of navmesh_set_agent): it isn't saved, and edits to it are
+    /// ignored. StartOnNavmesh and EndOnNavmesh are where its ends meet the navmesh, null for an end agents can't use; a new or moved
+    /// link has them a frame later.
     /// </summary>
     /// <param name="limit">How many agents, and how many links, to list. Default 100, max 1000. AgentCount and LinkCount are always the full counts.</param>
     [McpTool.ReadOnly( "navmesh_get_status" )]
@@ -479,13 +576,16 @@ public static class NavmeshTools
             navMesh.AgentMaxJumpDistance,
             navMesh.AgentMaxJumpHeight,
             Bounds = new { Mins = navMesh.Bounds.Mins, Maxs = navMesh.Bounds.Maxs },
+            navMesh.CustomBounds,
             ExcludedBodies = navMesh.ExcludedBodies?.TryGetAll().ToArray() ?? [],
             IncludedBodies = navMesh.IncludedBodies?.TryGetAll().ToArray() ?? [],
             AgentCount = agents.Count,
             AreaCount = scene.Components.GetAll<NavMeshArea>( FindMode.EverythingInDescendants ).Count(),
             LinkCount = links.Count,
+            GeneratedLinkCount = links.Count( l => l.IsGenerated ),
             Agents = agents.Take( limit ).Select( a => new { Id = a.GameObject.Id, Name = a.GameObject.Name, Enabled = a.Active, Speed = a.MaxSpeed, Position = a.GameObject.WorldPosition } ).ToArray(),
-            Links = links.Take( limit ).Select( l => new { Id = l.GameObject.Id, Enabled = l.Active, Type = l.Type?.ResourceName, Start = l.WorldStartPosition, End = l.WorldEndPosition } ).ToArray()
+            Links = links.Take( limit ).Select( l => new { Id = l.GameObject.Id, Enabled = l.Active, Type = l.Type?.ResourceName, Start = l.WorldStartPosition, End = l.WorldEndPosition,
+                l.IsGenerated, StartOnNavmesh = l.WorldStartPositionOnNavmesh, EndOnNavmesh = l.WorldEndPositionOnNavmesh } ).ToArray()
         };
     }
 
