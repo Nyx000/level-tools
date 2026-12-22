@@ -2,6 +2,7 @@
 
 ## 1.3.0 (unreleased)
 
+- Needs s&box 26.12.17 or later (tested on 26.12.18), which moved a type `import_material` uses, so earlier versions of Level Tools don't compile there. **When you update, change `Borealis.Source2` to `Borealis.Shaders` in your `.sbproj`'s `AssemblyReferences` and restart the editor:** it reads that list only when it starts.
 - `navmesh_create_agent` is deprecated and will be removed in a later release: use `add_component` with type `NavMeshAgent` on an existing object, or `create_game_object` with that component for a new one (its `MaxSpeed` is the tool's `speed`). It still works in 1.3.
 - README: a section on jobs the editor's own tools already do (a Hammer map, a shot from a set viewpoint, screenshot alpha, colliders on spawned models, selection).
 - Descriptions: `terrain_create` says a timeout on a big terrain may still have made it; `terrain_set_height` gives the falloff band a bank of a given angle needs; `terrain_paint_material` how to base-coat a whole terrain; `mesh_bevel_edges` how to get a true mitre round a recess; `mesh_set_vertex_color` that colour can't lighten a material; the mesh toolset points Hammer maps to the hammer tools. Mesh edits that return indices name a tool that takes them.

@@ -12,7 +12,7 @@ The editor's own MCP server already lets an agent run arbitrary C# with `run_csh
 
 ## Install
 
-Level Tools is source code you drop into your game project. It compiles into the game's editor assembly, and its tools register with the editor's built-in MCP server. It needs s&box 26.12.15 or later and a game project (a `.sbproj` whose `Type` is `game`). The Library Manager route is gone: 26.12.11 removed libraries.
+Level Tools is source code you drop into your game project. It compiles into the game's editor assembly, and its tools register with the editor's built-in MCP server. It needs s&box 26.12.17 or later and a game project (a `.sbproj` whose `Type` is `game`). The Library Manager route is gone: 26.12.11 removed libraries.
 
 1. Download `level-tools-<version>-editor.zip` from the [releases page](https://github.com/Nyx000/level-tools/releases), or clone this repository.
 2. Copy the zip's `Editor` folder (or the clone's `Editor` folder) to `<your game>/Editor/leveltools`, so that `<your game>/Editor/leveltools/TerrainTools.cs` exists.
@@ -21,7 +21,7 @@ Level Tools is source code you drop into your game project. It compiles into the
    ```json
    "Metadata": {
      "Compiler": {
-       "AssemblyReferences": [ "Borealis.Slang", "Borealis.Source2" ]
+       "AssemblyReferences": [ "Borealis.Slang", "Borealis.Shaders" ]
      }
    }
    ```
@@ -40,7 +40,7 @@ or `ln -s <path to the clone>/Editor Editor/leveltools` on macOS and Linux. Add 
 
 ## Tested engine build
 
-**26.12.15a** (the free-to-play release). Each engine release can change the APIs these tools use. If an update breaks the compile, the game's whole editor assembly stops hotloading until Level Tools is updated or `Editor/leveltools` is removed, so check this line before updating the engine on a project you care about.
+**26.12.18**. Each engine release can change the APIs these tools use. If an update breaks the compile, the game's whole editor assembly stops hotloading until Level Tools is updated or `Editor/leveltools` is removed, so check this line before updating the engine on a project you care about.
 
 ## Tools
 
@@ -185,7 +185,7 @@ Level Tools adds to the editor's MCP tools and doesn't repeat them. A few jobs c
 
 ## Building outside the editor
 
-The editor compiles Level Tools as part of your game's editor assembly. The IDE project file the engine generates (`<game>.editor.csproj`) leaves out two references Level Tools needs, so for `dotnet build` or tests add `<Reference Include=".../bin/managed/Borealis.Slang.dll"/>` and the same for `Borealis.Source2.dll` to that file, and add them again after each regeneration.
+The editor compiles Level Tools as part of your game's editor assembly. The IDE project file the engine generates (`<game>.editor.csproj`) leaves out two references Level Tools needs, so for `dotnet build` or tests add `<Reference Include=".../bin/managed/Borealis.Slang.dll"/>` and the same for `Borealis.Shaders.dll` to that file, and add them again after each regeneration.
 
 ## Changed since 1.0
 

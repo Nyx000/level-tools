@@ -27,7 +27,7 @@
       "ReleaseMode": "Release",
       "AssemblyReferences": [
         "Borealis.Slang",
-        "Borealis.Source2"
+        "Borealis.Shaders"
       ],
       "ReplacementDirectives": {
         ".Server.cs": "SERVER"
