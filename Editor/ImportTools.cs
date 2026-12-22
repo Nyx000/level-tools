@@ -26,6 +26,14 @@ public static class ImportTools
         None
     }
 
+    public enum CollisionHulls
+    {
+        /// <summary>One around each separate piece of the mesh.</summary>
+        PerPiece,
+        /// <summary>One around the whole mesh.</summary>
+        One
+    }
+
     static readonly string[] ImageTypes = [".png", ".jpg", ".jpeg", ".tga", ".psd", ".tif", ".tiff"];
     static readonly string[] MeshTypes = [".fbx", ".obj", ".dmx"];
 
@@ -317,12 +325,13 @@ public static class ImportTools
     }
 
     /// <summary>
-    /// Write a model file for an FBX, OBJ or DMX mesh already under Assets, compile it and read it back. One unit in the
-    /// file is one inch times scale. The engine turns a file's axes as it imports it (an OBJ is taken as y up), so check
-    /// Size, which covers every LOD; Triangles is the first mesh's. Unmapped lists, in lower case, the mesh's material
-    /// names that resolve to nothing and draw as the error material: map them in materials. CollisionSize past Size
-    /// means a piece with no thickness: the engine makes its hull an inch thick and an inch wider. A convex hull also
-    /// fills an arch or a U shape. Compiled false comes with the compiler's reason in Error, and the written file
+    /// Write a model file for an FBX, OBJ or DMX mesh already under Assets, compile it and read it back. One unit in
+    /// the file is one inch times scale. The engine turns a file's axes as it imports it (an OBJ is taken as y up), so
+    /// check Size, which covers every LOD; Triangles is the first mesh's, LodTriangles each level's. Unmapped lists, in
+    /// lower case, the mesh's material names that resolve to nothing and draw as the error material: map them in
+    /// materials. CollisionCorners counts the corners of all its hulls, or of its collision mesh. CollisionSize past
+    /// Size means a piece with no thickness: the engine makes its hull an inch thick and an inch wider. A convex hull
+    /// also fills an arch or a U shape. Compiled false comes with the compiler's reason in Error, and the written file
     /// stays. Waits up to 60 seconds for the editor's own content build, then says so. The user cannot undo this: it
     /// writes a project file.
     /// </summary>
@@ -332,20 +341,31 @@ public static class ImportTools
     /// <param name="collision">Hull (a convex hull around each separate piece), Mesh (the exact triangles, for what never moves) or None.</param>
     /// <param name="collisionSource">A mesh file to make the collision from. Empty uses source.</param>
     /// <param name="materials">Material per name in the mesh file, as 'name=materials/crate.vmat'; the name's case doesn't matter.</param>
-    /// <param name="lods">Simpler meshes for further away, nearest first, as 'models/crate_lod1.fbx@35'. The number grows as the model gets smaller on screen and is not a distance: 1920 wide, it switches at very roughly 8.6 units away per point.</param>
+    /// <param name="lods">Simpler meshes for further away, nearest first, each a file, 'models/crate_lod1.fbx@35', or a share of source's triangles for the engine to simplify it to, '0.5@15' (0.05 to 0.95; it keeps hard edges and texture seams, so it can stop short: see LodTriangles). The number after @ grows as the model gets smaller on screen and is not a distance: 1920 wide, it switches at very roughly 8.6 units away per point.</param>
     /// <param name="surface">Physics surface of the collision, e.g. 'wood'. Empty is 'default'.</param>
     /// <param name="overwrite">Replace the file if it exists.</param>
+    /// <param name="collisionHulls">For Hull: PerPiece, or One around the whole mesh, which fills the gaps between pieces.</param>
+    /// <param name="collisionCorners">The most corners a hull (8 to 64) or the whole collision mesh (8 to 512) may have; fewer fit more loosely. 0 is the engine's choice.</param>
+    /// <param name="collisionSimplify">For Mesh: how much error simplifying it may add, above 0 to 3; higher is lighter and looser. 0 keeps every triangle.</param>
     [McpTool( "import_model" )]
     public static async Task<object> ImportModel( string source, string path, float scale = 1, Collision collision = Collision.Hull, string collisionSource = "",
-        string[] materials = null, string[] lods = null, string surface = "", bool overwrite = false )
+        string[] materials = null, string[] lods = null, string surface = "", bool overwrite = false,
+        CollisionHulls collisionHulls = CollisionHulls.PerPiece, int collisionCorners = 0, float collisionSimplify = 0 )
     {
         var full = NewFile( path, "models/crate.vmdl", overwrite );
-        var meshes = new List<(string File, float Switch)> { (Existing( "source", source, "models/crate.fbx", MeshTypes ), 0) };
+        var levels = new List<(string File, float Share, float Switch)> { (Existing( "source", source, "models/crate.fbx", MeshTypes ), 1, 0) };
         var solid = string.IsNullOrWhiteSpace( collisionSource ) ? null : Existing( "collisionSource", collisionSource, "models/crate_col.fbx", MeshTypes );
 
         RequireAbove0( "scale", scale );
         if ( solid is not null && collision == Collision.None )
             throw new Exception( "collisionSource needs a collision - give Hull or Mesh, or leave collisionSource empty" );
+
+        if ( collisionHulls != CollisionHulls.PerPiece && collision != Collision.Hull )
+            throw new Exception( "collisionHulls needs collision Hull" );
+        if ( collisionSimplify != 0 && (collision != Collision.Mesh || !(collisionSimplify is > 0 and <= 3)) )
+            throw new Exception( "collisionSimplify needs collision Mesh and a number above 0, up to 3 - for a Hull use collisionCorners" );
+        if ( collisionCorners != 0 && (collision == Collision.None || collisionCorners < 8 || collisionCorners > (collision == Collision.Hull ? 64 : 512)) )
+            throw new Exception( "collisionCorners needs collision Hull and 8 to 64, or Mesh and 8 to 512" );
 
         surface = string.IsNullOrWhiteSpace( surface ) ? "default" : surface.Trim();
         if ( Surface.FindByName( surface ) is null )
@@ -354,9 +374,13 @@ public static class ImportTools
         foreach ( var lod in lods ?? [] )
         {
             var (file, size) = Split( "lods", lod, '@', "models/crate_lod1.fbx@35" );
-            if ( !float.TryParse( size, NumberStyles.Float, CultureInfo.InvariantCulture, out var at ) || !float.IsFinite( at ) || at <= meshes[^1].Switch )
-                throw new Exception( Invariant( $"lods '{lod}' needs a number after @ above {meshes[^1].Switch} - each further LOD's is above the one before" ) );
-            meshes.Add( (Existing( "lods", file, "models/crate_lod1.fbx", MeshTypes ), at) );
+            if ( !float.TryParse( size, NumberStyles.Float, CultureInfo.InvariantCulture, out var at ) || !float.IsFinite( at ) || at <= levels[^1].Switch )
+                throw new Exception( Invariant( $"lods '{lod}' needs a number after @ above {levels[^1].Switch} - each further LOD's is above the one before" ) );
+
+            var simplify = float.TryParse( file, NumberStyles.Float, CultureInfo.InvariantCulture, out var share );
+            if ( simplify && !(share >= 0.05f && share <= 0.95f) )
+                throw new Exception( $"lods '{lod}': the share of the triangles to keep must be from 0.05 to 0.95" );
+            levels.Add( simplify ? (levels[0].File, share, at) : (Existing( "lods", file, "models/crate_lod1.fbx", MeshTypes ), 1, at) );
         }
 
         var remaps = new List<string>();
@@ -373,19 +397,25 @@ public static class ImportTools
         string Mesh( string file ) => Invariant( $"filename = {Quoted( file )} import_scale = {scale:0.0#########}" );
         string NodeList( string type, IEnumerable<string> items ) => $"{{ _class = \"{type}\" children = [ {string.Join( ", ", items )} ] }}";
 
+        // A share is a level of its own that lists the source's mesh again, with the simplifier on
+        string Level( (string File, float Share, float Switch) x, int i ) => Invariant( $"{{ _class = \"LODGroup\" switch_threshold = {x.Switch:0.0#####} meshes = [ \"lod{(x.Share < 1 ? 0 : i)}\" ]" )
+            + (x.Share < 1 ? Invariant( $" auto_simplify_mode = 2 auto_reduction = {x.Share:0.0###} }}" ) : " }");
+
         var nodes = new List<string>
         {
             NodeList( "MaterialGroupList", [$"{{ _class = \"DefaultMaterialGroup\" remaps = [ {string.Join( ", ", remaps )} ] use_global_default = false }}"] ),
-            NodeList( "RenderMeshList", meshes.Select( ( x, i ) => $"{{ _class = \"RenderMeshFile\" name = \"lod{i}\" {Mesh( x.File )} }}" ) )
+            NodeList( "RenderMeshList", levels.Select( ( x, i ) => (x.File, x.Share, i) ).Where( x => x.Share == 1 ).Select( x => $"{{ _class = \"RenderMeshFile\" name = \"lod{x.i}\" {Mesh( x.File )} }}" ) )
         };
 
-        if ( meshes.Count > 1 )
-            nodes.Add( NodeList( "LODGroupList", meshes.Select( ( x, i ) => Invariant( $"{{ _class = \"LODGroup\" switch_threshold = {x.Switch:0.0#####} meshes = [ \"lod{i}\" ] }}" ) ) ) );
+        if ( levels.Count > 1 )
+            nodes.Add( NodeList( "LODGroupList", levels.Select( Level ) ) );
 
         if ( collision != Collision.None )
         {
-            var kind = collision == Collision.Hull ? "_class = \"PhysicsHullFile\" import_mode = \"HullPerElement\"" : "_class = \"PhysicsMeshFile\"";
-            nodes.Add( NodeList( "PhysicsShapeList", [$"{{ {kind} name = \"collision\" surface_prop = {Quoted( surface )} {Mesh( solid ?? meshes[0].File )} }}"] ) );
+            var kind = collision == Collision.Hull
+                ? $"_class = \"PhysicsHullFile\" import_mode = \"{(collisionHulls == CollisionHulls.One ? "SingleHull" : "HullPerElement")}\" maxHullVertices = {collisionCorners}"
+                : Invariant( $"_class = \"PhysicsMeshFile\" maxMeshVertices = {collisionCorners} qemError = {collisionSimplify:0.0###}" );
+            nodes.Add( NodeList( "PhysicsShapeList", [$"{{ {kind} name = \"collision\" surface_prop = {Quoted( surface )} {Mesh( solid ?? levels[0].File )} }}"] ) );
         }
 
         Directory.CreateDirectory( Path.GetDirectoryName( full ) );
@@ -397,18 +427,25 @@ public static class ImportTools
             return new { Path = AssetsRelative( full ), Compiled = false, Error = error };
 
         var model = Model.Load( asset.Path );
+        var solids = collision == Collision.None ? (BBox?)null : model.PhysicsBounds;
+        int TrianglesAt( int level ) => model.MeshInfo.Meshes.Where( x => (x.LodMask & 1 << level) != 0 ).Sum( x => x.Triangles );
+
         return new
         {
             Path = AssetsRelative( full ),
             Compiled = !model.IsError,
             Error = model.IsError ? "It compiled, but loads as the error model - read_console has the reason" : null,
             Size = model.Bounds.Size,
-            Triangles = model.MeshInfo.Meshes.Where( x => (x.LodMask & 1) != 0 ).Sum( x => x.Triangles ),
-            Lods = meshes.Count,
+            Triangles = TrianglesAt( 0 ),
+            Lods = levels.Count,
             Hulls = model.Physics?.Parts.Sum( x => x.Hulls.Count ) ?? 0,
-            CollisionSize = collision == Collision.None ? (Vector3?)null : model.PhysicsBounds.Size,
+            CollisionSize = solids?.Size,
             Materials = model.Materials.Select( x => x.ResourcePath ).Where( x => x != "materials/error.vmat" ).Distinct().ToList(),
-            Unmapped = asset.GetUnrecognizedReferencePaths().Where( x => x.EndsWith( ".vmat" ) ).Select( x => x[..^5] ).ToList()
+            Unmapped = asset.GetUnrecognizedReferencePaths().Where( x => x.EndsWith( ".vmat" ) ).Select( x => x[..^5] ).ToList(),
+            LodTriangles = Enumerable.Range( 0, levels.Count ).Select( TrianglesAt ).ToList(),
+            CollisionCorners = model.Physics?.Parts.Sum( x => x.Hulls.Sum( h => h.GetPoints().Count() ) + x.Meshes.Sum( m => m.GetVertices().Length ) ) ?? 0,
+            Bounds = new { model.Bounds.Mins, model.Bounds.Maxs },
+            PhysicsBounds = solids is { } box ? new { box.Mins, box.Maxs } : null
         };
     }
 
