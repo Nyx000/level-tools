@@ -24,7 +24,8 @@ public static class SceneCompileTools
     /// Clearing refuses nothing. IsStatic in the lists is what the engine reads after the call, and Through names the
     /// object holding the flag that makes it so. Changed and Already are counts; lists hold the first 100, with the
     /// full count beside them. One undo step: the user can undo this. Moving parts with no component of their own
-    /// (an ActionGraph, a parent's script elsewhere) can't be seen: name them in except.
+    /// (an ActionGraph, a parent's script elsewhere) can't be seen: name them in except. Only directional lights and
+    /// lights on static objects bake into a lightmap, so mark the lamps too.
     /// </summary>
     /// <param name="ids">Game object ids, from scene_tree or find_game_objects, all in one open scene.</param>
     /// <param name="isStatic">True marks them static, false clears it.</param>
@@ -178,7 +179,7 @@ public static class SceneCompileTools
     /// Statistics, and Error when it failed; "Nothing to compile" is a Status, not Done. It can take minutes, and while
     /// it bakes the editor may not answer other calls; playing or switching scene cancels it, and an edit fails it. Skipped lists active meshes and props only, the first 100 with the count beside.
     /// </summary>
-    /// <param name="stages">Stages to run; empty runs all. The engine's are "Indirect Lighting", "Envmaps", "Lightmap", "Navigation mesh", "Geometry and collision" and "Terrain collision" (run it again after editing a terrain); dryRun lists the ones this scene has, with their jobs. One with 0 jobs has nothing to run.</param>
+    /// <param name="stages">Stages to run; empty runs all. The engine's are "Indirect Lighting", "Envmaps", "Lightmap" (only while the scene's Lighting mode is Lightmap), "Navigation mesh", "Geometry and collision" and "Terrain collision" (run it again after editing a terrain); dryRun lists the ones this scene has, with their jobs. One with 0 jobs has nothing to run.</param>
     /// <param name="clean">Delete everything the scene's earlier compiles and bakes wrote and rebuild all of it. Takes no stages.</param>
     /// <param name="dryRun">True changes nothing and returns Compiled (the welded geometry is current), CanCompile, Why not, Stages with their jobs, the meshes and props that would be welded, and Skipped.</param>
     [McpTool( "scenecompile_run" )]
@@ -256,14 +257,14 @@ public static class SceneCompileTools
 
     // After a run, Report keeps that run's numbers until the scene is reopened; the fresh scan is only in this field
     static readonly FieldInfo SourcesField = typeof( SceneCompileSession ).GetField( "_sources", BindingFlags.Instance | BindingFlags.NonPublic );
+    static readonly PropertyInfo SourcesReport = SourcesField?.FieldType.GetProperty( "Report" );
 
     static SceneCompileReport ScannedReport( SceneCompileSession session )
     {
-        if ( SourcesField is null )
-            return session.Report;
+        if ( SourcesReport is null )
+            throw new Exception( "This s&box version has no SceneCompileSession._sources.Report, which the dry run counts meshes from - run without dryRun, or update Level Tools" );
 
-        var sources = SourcesField.GetValue( session );
-        return sources?.GetType().GetProperty( "Report" )?.GetValue( sources ) as SceneCompileReport;
+        return SourcesField.GetValue( session ) is { } sources ? (SceneCompileReport)SourcesReport.GetValue( sources ) : null;
     }
 
     static object Skipped( SceneCompileReport report )
