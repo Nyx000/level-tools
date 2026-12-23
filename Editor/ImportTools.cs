@@ -280,15 +280,19 @@ public static class ImportTools
 
         const BindingFlags AnyStatic = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
 
+        // By its own name, as the class it's in is named after the renderer
+        static readonly MethodInfo JoinRenderThread = typeof( Scene ).Assembly.GetTypes().Select( x => x.GetMethod( "JoinRenderThread", AnyStatic, [] ) ).FirstOrDefault( x => x is not null );
+
         // Before a texture is reloaded, which frees the old one. If its pixels were read since the last frame was drawn, the
         // renderer still means to use it, and the editor draws nothing more until it restarts: let a frame go by, then
         // finish the one in hand
         static async Task FrameDrawn()
         {
+            if ( JoinRenderThread is null )
+                throw new Exception( "This s&box build has no JoinRenderThread, which a material needs to be written safely - look for a newer Level Tools" );
+
             await Task.Delay( 20 );
-            var join = typeof( Scene ).Assembly.GetType( "Sandbox.BorealisVulkanRenderBackend" )?.GetMethod( "JoinRenderThread", AnyStatic )
-                ?? throw new Exception( "This s&box build has no JoinRenderThread, which a material needs to be written safely - look for a newer Level Tools" );
-            join.Invoke( null, null );
+            JoinRenderThread.Invoke( null, null );
         }
 
         Feature FeatureNamed( string name ) => _offer.Features.FirstOrDefault( x => x.Name == name );
