@@ -7,19 +7,11 @@ Requires s&box 26.12.17 or later and a game project (a .sbproj whose Type is "ga
    If you already have an older copy, delete that folder first so files
    Level Tools has since removed do not stay behind.
 
-2. In your game's .sbproj, add the two Borealis assemblies that
-   ImportTools.cs uses to Metadata.Compiler.AssemblyReferences
-   (merge into an existing Compiler block, keeping what is there):
-
-     "Metadata": {
-       "Compiler": {
-         "AssemblyReferences": [ "Borealis.Slang", "Borealis.Shaders" ]
-       }
-     }
-
-3. Restart the s&box editor, or let it recompile. In an agent connected to
+2. Restart the s&box editor, or let it recompile. In an agent connected to
    the editor's MCP server, list_toolsets should show terrain, mesh, navmesh,
    prefab, trace, scenecompile, project, player and import.
 
-To update, repeat step 1 with the new zip. Licence: MIT, see LICENSE.
+To update, repeat step 1 with the new zip. If you added Borealis names to
+your .sbproj's AssemblyReferences for a version before 1.3, take them out:
+Level Tools no longer uses them. Licence: MIT, see LICENSE.
 Source and full README: https://github.com/Nyx000/level-tools

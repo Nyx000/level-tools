@@ -16,19 +16,11 @@ Level Tools is source code you drop into your game project. It compiles into the
 
 1. Download `level-tools-<version>-editor.zip` from the [releases page](https://github.com/Nyx000/level-tools/releases), or clone this repository.
 2. Copy the zip's `Editor` folder (or the clone's `Editor` folder) to `<your game>/Editor/leveltools`, so that `<your game>/Editor/leveltools/TerrainTools.cs` exists.
-3. In your game's `.sbproj`, add the two assemblies `ImportTools.cs` uses to `Metadata.Compiler.AssemblyReferences`, merging into the `Compiler` block if there is one:
-
-   ```json
-   "Metadata": {
-     "Compiler": {
-       "AssemblyReferences": [ "Borealis.Slang", "Borealis.Shaders" ]
-     }
-   }
-   ```
-
-4. Restart the editor, or let it recompile. MCP must be on in Project Settings > AI > Enable MCP Communication (it is by default). Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `scenecompile`, `project`, `player` and `import` toolsets. An agent reaches the tools through `search_tools`, `describe_toolset` and `call_tool`.
+3. Restart the editor, or let it recompile. MCP must be on in Project Settings > AI > Enable MCP Communication (it is by default). Check it loaded: `list_toolsets` should show the `terrain`, `mesh`, `navmesh`, `prefab`, `trace`, `scenecompile`, `project`, `player` and `import` toolsets. An agent reaches the tools through `search_tools`, `describe_toolset` and `call_tool`.
 
 ### Keeping it updated
+
+Level Tools before 1.3 asked for the Borealis names (`Borealis.Slang` with `Borealis.Shaders` or `Borealis.Source2`) in your `.sbproj`'s `AssemblyReferences`. It no longer uses them: take them out, unless your own code does.
 
 To update a copy, delete `Editor/leveltools` and copy the new `Editor` folder in its place, so files Level Tools has removed don't stay behind. To follow the repository instead, clone it and link the folder rather than copying it, then `git pull` to update. From the game's root, in a Windows command prompt:
 
@@ -170,8 +162,8 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `import_material` | Write and compile a material from images or numbers: colour, normal, roughness, metalness, emission, translucency or cut-out, tint, texture scale, world size and two-sided drawing. For any shader, with its own features and inputs set by name (glass, blends, your own Slang shaders; an old-format shader works only if the engine can convert it, and the tool says why when it can't). Returns once its colour texture loads. | no (writes the material file) |
-| `import_model` | Write and compile a model from an FBX, OBJ or DMX file, with scale, hull or mesh collision, materials and LODs, and read back its size, triangles and unmapped materials. | no (writes the model file) |
+| `import_material` | Write and compile a material from images or numbers: colour, normal, roughness, metalness, emission, translucency or cut-out, tint, texture scale, world size, two-sided drawing, and the images' own compression, largest size and mips. For any shader, with its own features and inputs set by name (glass, blends, your own Slang shaders; an old-format shader works only if the engine can convert it, and the tool says why when it can't). Returns once its colour texture loads. | no (writes the material file) |
+| `import_model` | Write and compile a model from an FBX, OBJ or DMX file, with scale, hull or mesh collision (one hull or one a piece, simplified on request), materials, and LODs from files or made by the engine, and read back its bounds, the triangles of each level and unmapped materials. | no (writes the model file) |
 
 ## Working with the editor's own tools
 
@@ -182,10 +174,13 @@ Level Tools adds to the editor's MCP tools and doesn't repeat them. A few jobs c
 - **Screenshots carry alpha.** `camera_screenshot` returns RGBA. Hair, fur and other cut-out or blended surfaces can leave pixels half transparent, which an image viewer shows against white. Flatten the image onto an opaque background before judging it.
 - **A model you can collide with.** `spawn_model` and `spawn_models` add a `ModelRenderer` only, so the player and traces pass through the result. Read the ids it returns and give each a `ModelCollider` with `add_component`, or a `BoxCollider` for a model with no physics shape of its own, such as `models/dev/box.vmdl`. Check it with `trace_ray`.
 - **Pointing at a part.** `get_selection` reads what the person has selected in the editor, and `set_selection` selects objects for them to look at, which is quicker than describing where something is.
+- **A mask from a shader graph.** The editor can draw a mask, and `import_material` puts it to use:
+  1. `shadergraph_create` with `path="materials/wear.shdrgrph"`. It returns the revision the next step needs.
+  2. `shadergraph_build_nodes` with nodes `[{"Key":"noise","Type":"FractalNoise2D","Inputs":{"Scale":[6]}},{"Key":"mask","Type":"SmoothStep","Inputs":{"Edge1":[0.45],"Edge2":[0.6]}}]` and connections `[{"From":"noise","To":"mask","Input":"Input"}]`. It returns each node's id; `shadergraph_render` shows one before you bake it.
+  3. `shadergraph_bake` with the `mask` node's id and `destination="materials/wear.png"`.
+  4. `import_material` with a `color` image, a `tint` such as `.55,.2,.08`, and `settings=["F_TINT_MASK=1","TextureTintMask=materials/wear.png"]`: the tint lands where the mask is white. Without a colour image the tint is the whole colour, and the mask does nothing.
 
-## Building outside the editor
-
-The editor compiles Level Tools as part of your game's editor assembly. The IDE project file the engine generates (`<game>.editor.csproj`) leaves out two references Level Tools needs, so for `dotnet build` or tests add `<Reference Include=".../bin/managed/Borealis.Slang.dll"/>` and the same for `Borealis.Shaders.dll` to that file, and add them again after each regeneration.
+  Noise doesn't repeat cleanly, so give `worldSize` at least the size of the surface, or a seam shows where the image starts again.
 
 ## Changed since 1.0
 
