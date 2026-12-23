@@ -43,14 +43,14 @@ Coordinates follow s&box: units are inches, +Z is up, and vectors are written `"
 | Tool | What it does | Undo |
 |---|---|---|
 | `terrain_add_material` | Add a terrain material (.tmat) to a terrain's material list; one without textures is refused, one without a height image warned about. | yes |
-| `terrain_blend_materials` | Set a two-material blend over a circle or along a stroke: a base material, an overlay material and how much of the overlay shows, fading out at the rim unless asked for a hard edge; a polyline of points in one step. | yes |
+| `terrain_blend_materials` | Set a two-material blend over a circle or along a stroke: a base material, an overlay material and how much of the overlay shows, fading out at the rim unless asked for a hard edge; a polyline of points in one step. Also turns the terrain's height blend on or off and sets its sharpness. | yes |
 | `terrain_clear_clutter` | Remove every object a ClutterComponent has scattered. | no |
 | `terrain_create` | Create a game object with a flat Terrain whose data is embedded in the scene, as adding a Terrain in the editor does, flat at a base height. | yes |
 | `terrain_erode` | Hydraulic erosion over the whole heightmap or a soft-edged circle of it: simulated water droplets carve channels and deposit sediment downhill (Hans Theobald Beyer's particle method); returns the world Bounds it could change. | yes |
 | `terrain_export_heightmap` | Write the heightmap to a file in the project, replacing any file already there - this cannot be undone. | no (writes a file) |
 | `terrain_get_height` | The terrain height at a world position, read between the four texel centres round it (a trace down agrees except on twisted squares and in the outer half texel), and whether it is a hole. | read only |
 | `terrain_get_height_region` | Sample a square grid of terrain heights centred on a position, with the lowest, highest and average; null off the terrain and in holes; BaseZ, the world z those heights are above. | read only |
-| `terrain_get_info` | A terrain's size, maximum height, resolution, clipmap settings, the range of heights it holds, and its materials with the index each one paints with. | read only |
+| `terrain_get_info` | A terrain's size, maximum height, resolution, clipmap settings, the range of heights it holds, how its materials blend, and those materials with the index each one paints with. | read only |
 | `terrain_get_material_at` | The materials at a world position: the base and overlay material with their indices, the blend between them (0 all base, 1 all overlay), which one dominates, and whether the spot is a hole. | read only |
 | `terrain_import_heightmap` | Replace the whole heightmap from a file in the project; warns when the source is 8-bit. | yes |
 | `terrain_noise` | Fill the heightmap with fractal Perlin noise, all of it or a soft-edged circle; returns the world Bounds it could change. | yes |
@@ -68,7 +68,7 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 | Tool | What it does | Undo |
 |---|---|---|
 | `mesh_add_face` | Add a face through existing vertices, such as to close a hole left by mesh_remove_faces. | yes |
-| `mesh_bevel_edges` | Round off edges: replace each with a band of faces cut distance back into its neighbours, the texture wrapped round it. | yes |
+| `mesh_bevel_edges` | Round off edges, given by index or as the rim of a side (`facing`, `inside`): replace each with a band of faces cut distance back into its neighbours, the texture wrapped round it. | yes |
 | `mesh_bevel_vertices` | Cut corners off: replace each vertex with a small face whose corners sit distance along each edge that met there, textured from its neighbours; returns the corner faces. | yes |
 | `mesh_bridge_edges` | Join two open edges with a new face, or several pairs in one step, on one mesh or across two (the second is merged in, as the editor's bridge tool does); new faces are textured from their neighbours. | yes |
 | `mesh_clip_faces` | Cut faces along a plane in the object's local space, splitting every face it crosses; returns the edges along the cut. | yes |
@@ -84,14 +84,14 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 | `mesh_create_wedge` | Create a game object with a wedge MeshComponent centred on position: a triangular prism with a flat base and a ridge along y at the top, like a roof. | yes |
 | `mesh_dissolve_edges` | Remove edges and merge the faces either side of each into one; vertices left in a straight line are removed too. | yes |
 | `mesh_extend_edges` | Grow new faces out of open edges, each extended amount units outward in the plane of its face - to widen a floor or continue a wall - its texture continued. | yes |
-| `mesh_extrude_faces` | Extrude faces: move them out and join them to where they were with new side faces. | yes |
+| `mesh_extrude_faces` | Extrude faces, given by index or by side (`facing`, `inside`): move them out and join them to where they were with new side faces. | yes |
 | `mesh_flip_faces` | Turn every face of the mesh inside out, reversing its normals - for a mesh that renders inside out or that should be seen from inside, like a room. | yes |
-| `mesh_get_info` | A mesh's faces, edges and vertices with the indices the other mesh tools take, each face's texture projection and each vertex's paint, plus its collision type, smoothing angle and local bounds; `include` picks which kinds to list and `offset` pages a large mesh. | read only |
-| `mesh_quad_slice_faces` | Slice faces into a grid of cutsX by cutsY extra cuts, measured along each face's own corners. | yes |
-| `mesh_remove_faces` | Delete faces, leaving a hole with open edges; returns the hole's rim edges. | yes |
+| `mesh_get_info` | A mesh's faces, edges and vertices with the indices the other mesh tools take, each face's texture projection and each vertex's paint, plus its collision type, smoothing angle and bounds, in local or world space; `facing` and `inside` list one side, `include` picks which kinds to list, `offset` pages a large mesh, and `summary` gives one row per mesh in a group. | read only |
+| `mesh_quad_slice_faces` | Slice faces into a grid of cutsX by cutsY extra cuts, measured along each face's own corners; returns each new face's row, column and centre. | yes |
+| `mesh_remove_faces` | Delete faces, given by index or by side (`facing`, `inside`), leaving a hole with open edges; returns the hole's rim edges. | yes |
 | `mesh_scale_mesh` | Scale the mesh's vertices about the object's origin, changing its geometry rather than the object's transform (set_game_object does that); the texture stretches with it. | yes |
 | `mesh_set_face_material` | Paint faces with a material, recomputing their texture coordinates as the editor's material tool does; `along` lays the grain along one of the object's axes. | yes |
-| `mesh_set_texture_params` | Change how a texture is projected onto faces: the U and V axes it runs along (world space, or along one of the object's axes), its offset in texels and its scale in units per texel; returns the id and how many faces changed. | yes |
+| `mesh_set_texture_params` | Change how a texture is projected onto faces: the U and V axes it runs along (world space, or along one of the object's axes), its offset in texels and its scale in units per texel; or `fit` it to each face, or carry it on `from` another face round a corner, on another mesh too; returns the id and how many faces changed. | yes |
 | `mesh_set_vertex_blend` | Set the blend weights of vertices, on every face corner that uses them - what the editor's vertex paint tool writes in Blend mode for materials that blend several layers. | yes |
 | `mesh_set_vertex_color` | Set the vertex colour of vertices, on every face corner that uses them. | yes |
 | `mesh_set_vertex_position` | Move one or several vertices to new positions in the object's local space; the faces using them follow. Several return only a count. Warns of faces the move bent. | yes |
@@ -104,14 +104,14 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 |---|---|---|
 | `navmesh_create_agent` | Deprecated, removed in a later release: use `add_component` with type `NavMeshAgent` on an existing object, or `create_game_object` with that component for a new one. Adds a NavMeshAgent to an existing game object when id is given, otherwise to a new one. | yes |
 | `navmesh_create_area` | Create a game object with a NavMeshArea - a box volume that blocks the navmesh (the default) or marks it with an area definition. A blocker removes exactly its box; an optional margin keeps agents a wall's distance from it. | yes |
-| `navmesh_create_link` | Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder between two points near the navmesh; warns about an end that won't connect to it. | yes |
+| `navmesh_create_link` | Create a game object with a NavMeshLink - an off-mesh connection such as a jump, drop or ladder between two points near the navmesh; warns about an end that won't connect to it, and about a drop stock NPCs can't take. | yes |
 | `navmesh_generate` | Build the active scene's whole navmesh from its static and keyframed colliders, leaving out bodies tagged `nonav` by default, and wait for it to finish. | no |
 | `navmesh_generate_tile` | Queue navmesh tiles for rebuilding over the next frames - the tile at a position, or every tile overlapping a box. | no |
-| `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included, and the body tags generation leaves out or keeps; lists the agents, and the links with their type and ends. | read only |
+| `navmesh_get_status` | The navigation state of the active scene - whether the navmesh is on, generating or dirty, deferred generation, its agent and generated-link settings and bounds, and the NavMeshAgent, NavMeshArea and NavMeshLink counts, disabled components included, and the body tags generation leaves out or keeps; lists the agents, and the links with their type, ends, whether each end is on the navmesh and whether the navmesh generated it. | read only |
 | `navmesh_query_path` | Find a path across the active scene's navmesh between two points, as an agent would walk it, with how far its ends are from the points given and a warning when one landed elsewhere. | read only |
 | `navmesh_sample_grid` | Where the active scene's navmesh is, sampled on an evenly spaced grid: the navmesh's height at each point, or null where there is none. | read only |
-| `navmesh_set_agent` | Set the agent the active scene's navmesh is built for: height, radius, step, slope, and the drops and jumps of generated links; returns them before and after. The navmesh rebuilds itself over the next frames; `navmesh_generate` waits for it. | yes |
-| `navmesh_set_defer_generation` | Turn deferred navmesh generation on or off for the active scene. | yes |
+| `navmesh_set_agent` | Set the agent the active scene's navmesh is built for (height, radius, step, slope, drops and jumps) and what it is built from (generated links, body tags to leave out or keep, bounds, deferred generation); returns them before and after. The navmesh rebuilds itself over the next frames; `navmesh_generate` waits for it. | yes |
+| `navmesh_set_defer_generation` | Deprecated, removed in a later release: use `navmesh_set_agent` with `deferGeneration`. Turn deferred navmesh generation on or off for the active scene. | yes |
 | `navmesh_unload_tile` | Remove navmesh tiles - the tile at a position, or every tile overlapping a box - to free memory in open worlds. | no |
 
 ### Prefab
@@ -121,7 +121,7 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 | `prefab_apply` | Write an instance's overrides back into its prefab file, so every instance picks them up; refused when that would put the prefab inside itself. | no (writes the prefab file) |
 | `prefab_break` | Unlink a prefab instance so it becomes ordinary game objects; prefabs nested inside it stay linked. | yes |
 | `prefab_create` | Save a game object and its children as a new prefab file with its .meta, and turn the object into an instance of it; returns once the prefab can be placed. Overwrites only when no instance would be left unlinked. | scene yes, file no |
-| `prefab_get_instances` | List the prefab instances in the open scene - outermost instances only, so a prefab nested inside another instance is not counted. | read only |
+| `prefab_get_instances` | List the prefab instances in the open scene. An instance that is part of another's prefab isn't counted; one added inside an instance in the scene is. | read only |
 | `prefab_get_overrides` | Show how a prefab instance differs from its prefab: the properties overridden on each object and component, and the objects and components added to the instance or removed from it. | read only |
 | `prefab_revert` | Throw away an instance's overrides on this object and everything under it, so it matches its prefab again. | yes |
 
@@ -129,7 +129,7 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `trace_box_cast` | Sweep a box from one point to another and report the first thing it touches - checks whether a footprint fits before placing something - with where it stopped and a point it touched. On terrain it can start solid (engine). | read only |
+| `trace_box_cast` | Sweep a box from one point to another and report the first thing it touches - checks whether a footprint fits before placing something - with where it stopped and a point it touched. | read only |
 | `trace_multi_ray` | Trace up to 256 rays with the same filters in one call; Results keep the input order. | read only |
 | `trace_ray` | Trace a ray through the open scene's physics and report the first thing it hits, with tag, object and trigger filters. Traces see colliders only. | read only |
 | `trace_sample_grid` | Sample ground height on an evenly spaced grid by tracing straight down - for finding flat spots to place things or reading the shape of the ground; optionally the object hit at each point. | read only |

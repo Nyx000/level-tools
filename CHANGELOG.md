@@ -2,16 +2,40 @@
 
 ## 1.3.0 (unreleased)
 
-- `navmesh_create_agent` is deprecated and will be removed in a later release: use `add_component` with type `NavMeshAgent` on an existing object, or `create_game_object` with that component for a new one (its `MaxSpeed` is the tool's `speed`). It still works in 1.3.
-- README: a section on jobs the editor's own tools already do (a Hammer map, a shot from a set viewpoint, screenshot alpha, colliders on spawned models, selection).
-- Descriptions: `terrain_create` says a timeout on a big terrain may still have made it; `terrain_set_height` gives the falloff band a bank of a given angle needs; `terrain_paint_material` how to base-coat a whole terrain; `mesh_bevel_edges` how to get a true mitre round a recess; `mesh_set_vertex_color` that colour can't lighten a material; the mesh toolset points Hammer maps to the hammer tools. Mesh edits that return indices name a tool that takes them.
+Installing needs no assembly references any more. If you added `Borealis.Slang` and `Borealis.Shaders` to your project for Level Tools, you can take them out.
+
+**Mesh**
+
+- `mesh_bevel_edges`, `mesh_extrude_faces` and `mesh_remove_faces` take a side in place of an index list: `facing` (up, down, +x, -x, +y, -y, all, or a direction) and `inside` (a box). "Bevel the top edges" is one call. They return what they worked on as `Picked`; a side that matches nothing is refused with the directions the mesh has.
+- `mesh_get_info`: `facing` and `inside` list what those tools would pick, `space` World gives world positions, and `summary` gives one row per mesh in a group.
+- `mesh_quad_slice_faces` returns `Cells`: each new face's source, row, column and centre.
+- `mesh_set_texture_params`: `fit` lays the texture out as the editor's face tool does, with `repeat` to tile it; `from` and `fromId` carry it on from another face, on another mesh too, so planks run round a corner unbroken.
+
+**Import**
+
+- `import_material`: an image changed under its own name shows at once, without restarting the editor. New `compress`, `maxSize` and `mips` set how images are compiled (for every material using them). It refuses to overwrite a material with unsaved edits, and gives the compiler's reason when it can't use a shader.
+- `import_model`: a `lods` entry can be a share of the triangles, such as `0.5@15`, and the engine makes the lighter mesh. New `collisionHulls`, `collisionCorners` and `collisionSimplify`. It returns `Bounds`, `PhysicsBounds`, `LodTriangles` and `CollisionCorners`.
+
+**Navmesh**
+
+- `navmesh_set_agent` also sets what the navmesh is built from: `generateLinks`, `excludeTags`, `includeTags`, `bounds` and `deferGeneration`. It rebuilds the navmesh over the next frames, after an undo or redo too, unless it is off or its generation is deferred.
+- `navmesh_get_status` says which links the navmesh generated, where each link's ends meet it, and whether the bounds are custom.
+- `navmesh_create_link` warns about a drop that stock NPCs refuse or get stuck on: one that starts on a slope or inside something, is blocked before the edge, or comes down against a sill.
+- `navmesh_query_path` returns `StartOffset` and `EndOffset`, how far the path's ends are from the points given, and `Warnings` when one was moved further than the edge of the ground explains, or to another level.
+- Deprecated, still working in 1.3 and removed in a later release: `navmesh_create_agent` (use `add_component` with type `NavMeshAgent`, or `create_game_object` with that component; its `MaxSpeed` is the tool's `speed`) and `navmesh_set_defer_generation` (use `navmesh_set_agent` with `deferGeneration`).
+
+**Everything else**
+
+- `terrain_blend_materials` takes `heightBlend` and `blendSharpness`, how materials meet over the whole terrain; `terrain_get_info` returns both. With height blend on, the default, a soft-edged patch shows smaller than its brush.
+- `trace_box_cast`: a box resting on a floor or against a wall starts clear, and one in the air over terrain no longer reports `StartedSolid`.
 - Trace tools refuse an `ignoreId` that isn't in the traced scene. One from another open scene was accepted and nothing was ignored.
 - `prefab_apply`, and `prefab_create` writing an instance back, refuse when a prefab would end up holding itself. The engine skips that write with only a console warning, and the tool reported success.
 - `prefab_get_overrides` lists `RemovedObjects` and `RemovedComponents`; `prefab_apply` and `prefab_revert` return them too.
-- `navmesh_query_path` returns `StartOffset` and `EndOffset`, how far the path's ends are from the points given, and `Warnings` when one was moved further than the edge of the ground explains, or to another level.
-- `navmesh_set_agent` rebuilds the navmesh over the next frames, after an undo or redo too, unless it is off or its generation is deferred. `navmesh_generate` still waits for it.
 - `player_drive` and `player_press` called right after `play_start` give the player up to 2 s to appear.
+- `scenecompile_run`: a dry run on an s&box version it can't read the scene from says so. It could report 0 meshes.
 - `project_get_collision` and `project_set_collision_rule`: the results for two tags follow a default written with capitals, as physics does.
+- README: a section on jobs the editor's own tools already do, and a recipe for baking a mask from a shader graph.
+- Clearer descriptions for `terrain_create`, `terrain_set_height`, `terrain_paint_material`, `terrain_add_material`, `mesh_bevel_edges`, `mesh_set_vertex_color`, `prefab_get_instances`, `scenecompile_run` and `scenecompile_set_static`.
 
 ## 1.2.1
 
