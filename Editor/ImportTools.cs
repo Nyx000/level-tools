@@ -62,10 +62,14 @@ public static class ImportTools
     /// <param name="settings">What else the shader offers, each 'NAME=value': a feature ('F_OVERLAY_LAYER=1'), one to four numbers ('g_flBlurAmount=0.6') or an image or number for a texture input ('TextureColorB=materials/frost_color.png'). A wrong name is refused with the shader's list.</param>
     /// <param name="overwrite">Replace the file if it exists.</param>
     /// <param name="worldSize">'w,h' in whole units: one repeat of the image covers that much at the mesh tools' default textureScale of 0.25, as the engine's own materials do; uvScale still multiplies on top. Empty sizes it by the image, 4 pixels a unit.</param>
+    /// <param name="compress">False keeps every image given here uncompressed, for flat colours, gradients and text that show blocks or bands; four to eight times the memory. This, maxSize and mips are the image's own settings, kept in its .meta: they change every material that uses the image, and left empty they stay as they are.</param>
+    /// <param name="maxSize">The most pixels a side the images' textures are made at, a power of two from 4 to 16384; 0 is the image's own size.</param>
+    /// <param name="mips">False makes no smaller copies for further away: only for what is always seen close up, since it shimmers from afar.</param>
     [McpTool( "import_material" )]
     public static async Task<object> ImportMaterial( string path, string color = "", string normal = "", string roughness = "", string metalness = "",
         string emission = "", float emissionStrength = 1, string translucency = "", string tint = "", float uvScale = 1, bool twoSided = false,
-        string shader = "", string[] settings = null, bool overwrite = false, string worldSize = "" )
+        string shader = "", string[] settings = null, bool overwrite = false, string worldSize = "",
+        bool? compress = null, int? maxSize = null, bool? mips = null )
     {
         var full = NewFile( path, "materials/crate.vmat", overwrite );
         if ( MaterialSession.Find( AssetSystem.FindByPath( full ) ) is { IsDirty: true } )
@@ -77,6 +81,9 @@ public static class ImportTools
         // The engine reads the world mapping as whole numbers
         if ( mapping is { } m && !(m.x is >= 1 and <= 1_000_000 && m.y is >= 1 and <= 1_000_000 && m.x == MathF.Floor( m.x ) && m.y == MathF.Floor( m.y )) )
             throw new Exception( $"worldSize '{worldSize}' needs two whole numbers of units, 1 or more, e.g. '64,64'" );
+
+        if ( maxSize is { } most && most != 0 && !(most is >= 4 and <= 16384 && int.IsPow2( most )) )
+            throw new Exception( $"maxSize {most} must be a power of two from 4 to 16384, or 0 for the image's own size" );
 
         RequireAbove0( "uvScale", uvScale );
         RequireAbove0( "emissionStrength", emissionStrength );
@@ -137,6 +144,9 @@ public static class ImportTools
 
         if ( mapping is { } size )
             sheet.MapWorld( size );
+
+        if ( (compress ?? mips) is not null || maxSize is not null )
+            sheet.SetImages( ("nocompress", compress is { } c ? (c ? 0 : 1) : null), ("maxres", maxSize), ("nomip", mips is { } k ? (k ? 0 : 1) : null) );
 
         var (asset, error) = await sheet.Compile();
         var result = new Dictionary<string, object> { ["Path"] = AssetsRelative( full ), ["Shader"] = sheet.Shader, ["Compiled"] = asset is not null, ["Error"] = error };
@@ -242,24 +252,43 @@ public static class ImportTools
 
         public async Task<(Asset Asset, string Error)> Compile()
         {
+            // An image whose settings changed is reloaded by the save
+            await FrameDrawn();
             if ( !_session.TrySave() ) throw new Exception( _session.Error );
             _kept = true;
 
             // In full: saving compiles only what the file's text changed, and an image can have changed under its name
             var (asset, error) = await ImportTools.Compile( _full, x => x.Compile( true ) );
-            if ( asset is not null ) ReloadTextures( asset );
+            if ( asset is not null ) await ReloadTextures( asset );
             return (asset, error);
         }
 
         // A texture is named by the settings it's made with, not its pixels, and the renderer keeps what it loaded under a
         // name. The material editor reloads one after a change to its image; a compile doesn't
-        static void ReloadTextures( Asset material )
+        static async Task ReloadTextures( Asset material )
         {
-            var reload = typeof( Material ).GetMethod( "ReloadTextureFile", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public )
-                ?? throw new Exception( $"'{material.Path}' is compiled, but this s&box build has no Material.ReloadTextureFile: an image changed under the same name shows its old picture until the editor restarts. Look for a newer Level Tools" );
+            var reload = typeof( Material ).GetMethod( "ReloadTextureFile", AnyStatic );
+            if ( reload is null )
+                throw new Exception( $"'{material.Path}' is compiled, but this s&box build has no Material.ReloadTextureFile: an image changed under the same name shows its old picture until the editor restarts. Look for a newer Level Tools" );
 
-            foreach ( var texture in material.GetReferences( false ).Where( x => x.AssetType == AssetType.Texture ) )
+            await FrameDrawn();
+
+            // The engine's own defaults never change, and whatever else holds one would lose it
+            foreach ( var texture in material.GetReferences( false ).Where( x => x.AssetType == AssetType.Texture && !x.Path.StartsWith( "materials/default/" ) ) )
                 reload.Invoke( null, [texture.Path] );
+        }
+
+        const BindingFlags AnyStatic = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+
+        // Before a texture is reloaded, which frees the old one. If its pixels were read since the last frame was drawn, the
+        // renderer still means to use it, and the editor draws nothing more until it restarts: let a frame go by, then
+        // finish the one in hand
+        static async Task FrameDrawn()
+        {
+            await Task.Delay( 20 );
+            var join = typeof( Scene ).Assembly.GetType( "Sandbox.BorealisVulkanRenderBackend" )?.GetMethod( "JoinRenderThread", AnyStatic )
+                ?? throw new Exception( "This s&box build has no JoinRenderThread, which a material needs to be written safely - look for a newer Level Tools" );
+            join.Invoke( null, null );
         }
 
         Feature FeatureNamed( string name ) => _offer.Features.FirstOrDefault( x => x.Name == name );
@@ -278,6 +307,21 @@ public static class ImportTools
         {
             _session.Document.Set( "WorldMappingWidth", Invariant( $"{size.x:0}" ), "SystemAttributes" );
             _session.Document.Set( "WorldMappingHeight", Invariant( $"{size.y:0}" ), "SystemAttributes" );
+        }
+
+        // Kept beside each image, so nothing may be refused after this
+        public void SetImages( params (string Key, float? Value)[] settings )
+        {
+            var images = _offer.Properties.Where( x => x.Texture is not null ).Select( x => _session.Document.Get( x.Name ) ).Where( x => x?.StartsWith( '[' ) == false ).Distinct().ToList();
+            if ( images.Count == 0 ) throw new Exception( "compress, maxSize and mips are settings of an image, and no image was given" );
+
+            foreach ( var image in images )
+            {
+                // One just copied in isn't known yet, and SetImageSetting skips what isn't
+                AssetSystem.RegisterFile( Path.Combine( Project.Current.GetAssetsPath(), image ) );
+                foreach ( var (key, value) in settings )
+                    if ( value is { } v ) _session.SetImageSetting( image, MaterialSession.ImageSettings.First( x => x.Key == key ), v );
+            }
         }
 
         public void Set( string name, string value, string from )
