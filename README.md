@@ -174,7 +174,6 @@ Level Tools adds to the editor's MCP tools and doesn't repeat them. A few jobs c
 - **Screenshots carry alpha.** `camera_screenshot` returns RGBA. Hair, fur and other cut-out or blended surfaces can leave pixels half transparent, which an image viewer shows against white. Flatten the image onto an opaque background before judging it.
 - **A model you can collide with.** `spawn_model` and `spawn_models` add a `ModelRenderer` only, so the player and traces pass through the result. Read the ids it returns and give each a `ModelCollider` with `add_component`, or a `BoxCollider` for a model with no physics shape of its own, such as `models/dev/box.vmdl`. Check it with `trace_ray`.
 - **Pointing at a part.** `get_selection` reads what the person has selected in the editor, and `set_selection` selects objects for them to look at, which is quicker than describing where something is.
-
 - **A mask from a shader graph.** The editor can draw a mask, and `import_material` puts it to use:
   1. `shadergraph_create` with `path="materials/wear.shdrgrph"`. It returns the revision the next step needs.
   2. `shadergraph_build_nodes` with nodes `[{"Key":"noise","Type":"FractalNoise2D","Inputs":{"Scale":[6]}},{"Key":"mask","Type":"SmoothStep","Inputs":{"Edge1":[0.45],"Edge2":[0.6]}}]` and connections `[{"From":"noise","To":"mask","Input":"Input"}]`. It returns each node's id; `shadergraph_render` shows one before you bake it.
