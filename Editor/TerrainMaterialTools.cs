@@ -19,7 +19,8 @@ public static class TerrainMaterialTools
     /// Add a terrain material (.tmat) to a terrain's material list. Its index is what terrain_paint_material
     /// and terrain_blend_materials paint with; a material already in the list keeps its index. The user
     /// can undo this. Find materials with asset_search with type 'tmat', or cloud ones with find_packages and
-    /// type 'tmat'; one without textures is refused. Warning says when it has no height image: its edges then
+    /// type 'tmat', or make one with create_asset and type 'tmat' (AlbedoImage, RoughnessImage, NormalImage, HeightImage,
+    /// AOImage, UVScale, HeightBlendStrength, NoTiling, Surface); one without textures is refused. Warning says when it has no height image: its edges then
     /// blend as soft round fades instead of breaking up along the texture. terrain_paint_material can also add
     /// a material itself.
     /// </summary>
@@ -54,7 +55,7 @@ public static class TerrainMaterialTools
 
         // Since 26.12.08 a stub's texture is the engine's error texture, not null
         return material.BCRTexture is { IsError: false } ? material
-            : throw new Exception( $"'{materialPath}' has no textures (a compiled stub), so it paints as the error checker - pick another with asset_search and type 'tmat', or if it's your own, compile it first" );
+            : throw new Exception( $"'{materialPath}' has no textures (a compiled stub), so it paints as the error checker - pick another with asset_search and type 'tmat', or if it was made just now, call again: its textures load a moment later" );
     }
 
     static void RequireRoom( int count )
@@ -157,7 +158,9 @@ public static class TerrainMaterialTools
     /// place of position and to; where legs meet, each texel takes its nearest leg once. A .tmat path not in the
     /// terrain's list is added first, in the same undo step (Added true). The user can undo this, a stroke in one step.
     /// TexelsChanged counts texels whose material changed; StrokeLength is the distance from position to
-    /// to, or along the points, any part off the terrain included. Check with terrain_get_material_at. To base-coat a
+    /// to, or along the points, any part off the terrain included. Check with terrain_get_material_at. While the
+    /// terrain's height blend is on, the default, a soft-edged patch shows smaller than its brush (terrain_blend_materials
+    /// turns it off). To base-coat a
     /// whole terrain, centre position on it, with a radius of at least half its diagonal (terrain_get_info) and
     /// falloff None.
     /// </summary>
@@ -196,7 +199,8 @@ public static class TerrainMaterialTools
         var changed = EditControl( session, terrain, stroke.Length == 1 ? "Terrain Paint" : "Terrain Paint Stroke", PathAt( terrain, stroke, radius ), falloff,
             ( c, w ) => Mix( c, target, w ),
             bySlope || byHeight ? i => (bySlope ? LimitWeight( SlopeAt( terrain, i ), minSlope, maxSlope, slopeFade ) : 1f)
-                * (byHeight ? LimitWeight( HeightOf( terrain, terrain.Storage.HeightMap[i] ), low, high, heightFade ) : 1f) : null, adding );
+                * (byHeight ? LimitWeight( HeightOf( terrain, terrain.Storage.HeightMap[i] ), low, high, heightFade ) : 1f) : null,
+            adding is null ? null : (t => { t.Storage.Materials.Add( adding ); MaterialsChanged( t ); }, t => { t.Storage.Materials.Remove( adding ); MaterialsChanged( t ); }) );
 
         return new { Id = terrain.GameObject.Id, Index = index, Name = terrain.Storage.Materials[index]?.ResourceName, Falloff = falloff.ToString(),
             StrokeLength = StrokeLength( stroke ), TexelsChanged = changed, Added = adding is not null };
@@ -209,7 +213,8 @@ public static class TerrainMaterialTools
     /// the edge); over a material the blend
     /// doesn't use, it fades through its stronger material, since a texel holds only two. The user can undo
     /// this, a stroke in one step. TexelsChanged and StrokeLength are as for terrain_paint_material. Check
-    /// with terrain_get_material_at.
+    /// with terrain_get_material_at. heightBlend and blendSharpness set how materials meet all over the terrain; with
+    /// no position and no points only they change, and only they are returned.
     /// </summary>
     /// <param name="position">Brush centre as 'x,y,z', or where the stroke starts.</param>
     /// <param name="baseIndex">Index of the base material, from terrain_get_info. Only indices 0 to 31 can be painted.</param>
@@ -220,12 +225,34 @@ public static class TerrainMaterialTools
     /// <param name="to">Stroke end as 'x,y,z'. Omit or leave empty to blend one circle. Parts of the stroke off the terrain are skipped.</param>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     /// <param name="points">A polyline as 'x,y,z' points, in place of position and to; one point is one circle. Legs off the terrain are skipped.</param>
+    /// <param name="heightBlend">Whole terrain: true lets the higher material win where two meet, so gravel sits between stones; false fades evenly across. Omit to leave it.</param>
+    /// <param name="blendSharpness">Whole terrain: how hard the edge is with height blend on, 0 (soft) to 1. Omit to leave it.</param>
     [McpTool( "terrain_blend_materials" )]
     public static object BlendMaterials( string position = "", int baseIndex = 0, int overlayIndex = 1, [Sandbox.Range( 0, 1 )] float blend = 0.5f,
-        float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.Smooth, string to = "", string id = "", string[] points = null )
+        float radius = 50f, TerrainTools.Falloff falloff = TerrainTools.Falloff.Smooth, string to = "", string id = "", string[] points = null,
+        bool? heightBlend = null, float? blendSharpness = null )
     {
-        var stroke = StrokePoints( position, to, points );
+        if ( blendSharpness is { } given && !(given >= 0f && given <= 1f) )
+            throw new Exception( $"blendSharpness {given} must be 0 to 1" );
+        var sets = heightBlend is not null || blendSharpness is not null;
+        var paints = !sets || points is { Length: > 0 } || !string.IsNullOrWhiteSpace( position ) || !string.IsNullOrWhiteSpace( to );
+        var stroke = paints ? StrokePoints( position, to, points ) : null;
         var (terrain, session) = ForEdit( id );
+
+        var settings = terrain.Storage.MaterialSettings;
+        var (was, now) = ((settings.HeightBlendEnabled, settings.HeightBlendSharpness),
+            (heightBlend ?? settings.HeightBlendEnabled, blendSharpness ?? settings.HeightBlendSharpness));
+        // Setting them redraws the terrain
+        static Action<Terrain> Settings( (bool, float) to ) => t =>
+            (t.Storage.MaterialSettings.HeightBlendEnabled, t.Storage.MaterialSettings.HeightBlendSharpness) = to;
+
+        if ( !paints )
+        {
+            Settings( now )( terrain );
+            AddUndo( session, terrain, "Terrain Height Blend", Settings( was ), Settings( now ) );
+            return new { Id = terrain.GameObject.Id, HeightBlend = now.Item1, BlendSharpness = now.Item2 };
+        }
+
         RequireFinite( "blend", blend );
         var b = PaintIndex( terrain, baseIndex.ToString() );
         var o = PaintIndex( terrain, overlayIndex.ToString() );
@@ -233,10 +260,10 @@ public static class TerrainMaterialTools
         var target = new CompactTerrainMaterial( b, o, amount );
 
         var changed = EditControl( session, terrain, stroke.Length == 1 ? "Terrain Blend" : "Terrain Blend Stroke", PathAt( terrain, stroke, radius ), falloff,
-            ( c, w ) => Mix( c, target, w ) );
+            ( c, w ) => Mix( c, target, w ), also: sets ? (Settings( now ), Settings( was )) : null );
 
         return new { Id = terrain.GameObject.Id, BaseIndex = b, OverlayIndex = o, Blend = amount / 255f, Falloff = falloff.ToString(),
-            StrokeLength = StrokeLength( stroke ), TexelsChanged = changed };
+            StrokeLength = StrokeLength( stroke ), TexelsChanged = changed, HeightBlend = now.Item1, BlendSharpness = now.Item2 };
     }
 
     /// <summary>
@@ -400,18 +427,13 @@ public static class TerrainMaterialTools
     static string Format( Vector3 v ) => FormattableString.Invariant( $"{MathF.Round( v.x, 2 )},{MathF.Round( v.y, 2 )},{MathF.Round( v.z, 2 )}" );
 
     // One region, so a whole stroke is one undo step and one sync; texels the falloff gives no weight are left alone.
-    // A material to add goes into the list before the paint and leaves it on undo, in the same step.
+    // also is a change made before the paint and taken back on undo, in the same step.
     static int EditControl( SceneEditorSession session, Terrain terrain, string undoName, TerrainPath path,
         TerrainTools.Falloff falloff, Func<CompactTerrainMaterial, float, CompactTerrainMaterial> change, Func<int, float> share = null,
-        TerrainMaterial adding = null )
+        (Action<Terrain> Do, Action<Terrain> Undo)? also = null )
     {
         var map = terrain.Storage.ControlMap;
-        Action<Terrain> add = null, remove = null;
-        if ( adding is not null )
-        {
-            (add, remove) = (t => { t.Storage.Materials.Add( adding ); MaterialsChanged( t ); }, t => { t.Storage.Materials.Remove( adding ); MaterialsChanged( t ); });
-            add( terrain );
-        }
+        also?.Do( terrain );
 
         var changed = 0;
         CommitControl( session, terrain, undoName, path.Region, () => path.ForEach( ( i, _, t ) =>
@@ -425,7 +447,7 @@ public static class TerrainMaterialTools
 
             map[i] = packed;
             changed++;
-        } ), remove, add );
+        } ), also?.Undo, also?.Do );
 
         return changed;
     }

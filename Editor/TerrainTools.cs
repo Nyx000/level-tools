@@ -68,8 +68,9 @@ public static class TerrainTools
     }
 
     /// <summary>
-    /// A terrain's size, maximum height, resolution, clipmap settings, the range of heights it holds, and
-    /// its materials with the index each one paints with.
+    /// A terrain's size, maximum height, resolution, clipmap settings, the range of heights it holds, how its materials
+    /// blend (HeightBlend and BlendSharpness, set with terrain_blend_materials), and its materials with the index each
+    /// one paints with.
     /// </summary>
     /// <param name="id">Terrain game object id. Empty means the scene's only terrain.</param>
     [McpTool.ReadOnly( "terrain_get_info" )]
@@ -94,6 +95,8 @@ public static class TerrainTools
             terrain.SubdivisionFactor,
             LowestHeight = MathF.Round( HeightOf( terrain, heights.Min() ), 2 ),
             HighestHeight = MathF.Round( HeightOf( terrain, heights.Max() ), 2 ),
+            HeightBlend = storage.MaterialSettings.HeightBlendEnabled,
+            BlendSharpness = storage.MaterialSettings.HeightBlendSharpness,
             Materials = storage.Materials.Select( ( m, i ) => new { Index = i, Name = m?.ResourceName, Path = m?.ResourcePath } ).ToArray()
         };
     }

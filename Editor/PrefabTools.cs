@@ -160,8 +160,8 @@ public static class PrefabTools
     static bool SamePrefab( string a, string b ) => string.Equals( NormalizePrefabPath( a ), NormalizePrefabPath( b ), StringComparison.OrdinalIgnoreCase );
 
     /// <summary>
-    /// List the prefab instances in the open scene - outermost instances only, so a prefab nested inside
-    /// another instance is not counted. Returns each instance's id, prefab and whether it has overrides.
+    /// List the prefab instances in the open scene. An instance that is part of another's prefab isn't counted; one
+    /// added inside an instance in this scene is. Returns each instance's id, prefab and whether it has overrides.
     /// </summary>
     /// <param name="path">Only instances of this prefab, relative to Assets, e.g. 'prefabs/crate.prefab'. Empty lists every instance.</param>
     /// <param name="limit">How many instances to return. Default 50, max 1000. Total is always the full count.</param>
