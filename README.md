@@ -118,7 +118,7 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 
 | Tool | What it does | Undo |
 |---|---|---|
-| `prefab_apply` | Write an instance's overrides back into its prefab file, so every instance picks them up; refused when that would put the prefab inside itself. | no (writes the prefab file) |
+| `prefab_apply` | Write an instance's overrides back into its prefab file, so every instance picks them up, or add an object or instance to the prefab it was added to; refused when that would put the prefab inside itself. | no (writes the prefab file) |
 | `prefab_break` | Unlink a prefab instance so it becomes ordinary game objects; prefabs nested inside it stay linked. | yes |
 | `prefab_create` | Save a game object and its children as a new prefab file with its .meta, and turn the object into an instance of it; returns once the prefab can be placed. Overwrites only when no instance would be left unlinked. | scene yes, file no |
 | `prefab_get_instances` | List the prefab instances in the open scene. An instance that is part of another's prefab isn't counted; one added inside an instance in the scene is. | read only |

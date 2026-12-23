@@ -30,10 +30,11 @@ Installing needs no assembly references any more. If you added `Borealis.Slang` 
 - `trace_box_cast`: a box resting on a floor or against a wall starts clear, and one in the air over terrain no longer reports `StartedSolid`.
 - Trace tools refuse an `ignoreId` that isn't in the traced scene. One from another open scene was accepted and nothing was ignored.
 - `prefab_apply`, and `prefab_create` writing an instance back, refuse when a prefab would end up holding itself. The engine skips that write with only a console warning, and the tool reported success.
+- `prefab_apply` on an instance added inside another instance adds it to the prefab of the one it is in. It rewrote the added one's own prefab file instead.
 - `prefab_get_overrides` lists `RemovedObjects` and `RemovedComponents`; `prefab_apply` and `prefab_revert` return them too.
 - `player_drive` and `player_press` called right after `play_start` give the player up to 2 s to appear.
 - `scenecompile_run`: a dry run on an s&box version it can't read the scene from says so. It could report 0 meshes.
-- `project_get_collision` and `project_set_collision_rule`: the results for two tags follow a default written with capitals, as physics does.
+- `project_get_collision` and `project_set_collision_rule`: the results for two tags follow a default written with capitals, as physics does, and `Before` too.
 - README: a section on jobs the editor's own tools already do, and a recipe for baking a mask from a shader graph.
 - Clearer descriptions for `terrain_create`, `terrain_set_height`, `terrain_paint_material`, `terrain_add_material`, `mesh_bevel_edges`, `mesh_set_vertex_color`, `prefab_get_instances`, `scenecompile_run` and `scenecompile_set_static`.
 

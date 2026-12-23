@@ -91,9 +91,9 @@ public static class ProjectTools
         }
         else
         {
-            // Defaults is case-sensitive: fold any differently-cased entry into the lowercase one
+            // Defaults is case-sensitive: fold any differently-cased entry into the lowercase one. The last is the one physics uses
             var existing = rules.Defaults.Keys.Where( k => string.Equals( k, a, StringComparison.OrdinalIgnoreCase ) ).ToList();
-            before = existing.Count > 0 ? rules.Defaults[existing[0]] : CollisionRules.Result.Unset;
+            before = existing.Count > 0 ? rules.Defaults[existing[^1]] : CollisionRules.Result.Unset;
 
             foreach ( var k in existing ) rules.Defaults.Remove( k );
             if ( result != CollisionRules.Result.Unset ) rules.Defaults[a] = result;
@@ -154,7 +154,7 @@ public static class ProjectTools
     static List<string> OwnTags( GameObject go ) => go.Tags.TryGetAll( false ).Order().ToList();
 
     // The engine drops an invalid tag with only a console warning, so refuse it here
-    static string GameObjectTag( string tag )
+    internal static string GameObjectTag( string tag )
     {
         var t = Tag( tag );
 

@@ -194,7 +194,7 @@ public static class PrefabTools
     /// the report covers the whole outermost instance. Each entry gives its object's Name and Path, the names
     /// from the instance root down, e.g. 'Present/Bow' ('' for the root). A transform override is named
     /// Position, Rotation or Scale, the parent-relative value the prefab file stores. Position, rotation,
-    /// scale and name on the instance root are not counted, as in the inspector. What was removed is no longer in the
+    /// scale, name, enabled state and flags on the instance root are not counted, as in the inspector. What was removed is no longer in the
     /// scene, so it is given as the prefab has it: PrefabId is its id in the prefab file, and an object removed with all
     /// under it is one entry. IsModified with every list empty means children were moved or reordered.
     /// </summary>
@@ -209,10 +209,12 @@ public static class PrefabTools
     /// Write an instance's overrides back into its prefab file, so every instance picks them up. On the
     /// outermost root the whole instance is written; on an object inside it, only that part (a nested
     /// prefab's changes go into the outer prefab too, not its own file); on an object
-    /// added to the instance (prefab_get_overrides lists them), it is added to the prefab with its children. Every
+    /// added to the instance (prefab_get_overrides lists them), it is added to the prefab with its children. An added
+    /// instance of another prefab is too, with its overrides, and its own file stays as it is: prefab_create with that
+    /// path and overwrite writes that one. Every
     /// override there is written, not a chosen one, and what was removed from the instance is removed from the prefab. A
-    /// whole instance also writes its root's rotation, scale and name, which prefab_get_overrides leaves out; its position
-    /// stays out. Refused when what would be written holds another instance of the same prefab. The file
+    /// whole instance also writes its root's rotation, scale, name, enabled state and flags, which prefab_get_overrides
+    /// leaves out; its position stays out. Refused when what would be written holds another instance of the same prefab. The file
     /// is written immediately and the user cannot undo it; the scene is flagged unsaved, as the editor's own
     /// Apply does. Returns the overrides before and after.
     /// </summary>
@@ -222,8 +224,12 @@ public static class PrefabTools
     {
         var go = FindByGuid( id );
         var root = OutermostRoot( go );
+        // An instance added inside another is an outermost root too, and written as one it would replace its own prefab's
+        // file; as in the editor's menu it goes into the instance it was added to
+        if ( go == root && EditorUtility.Prefabs.IsGameObjectAddedToInstance( go ) )
+            root = OutermostRoot( go.Parent );
         var session = SessionOf( go );
-        var before = Overrides( go );
+        var before = Overrides( root );
 
         // An added object has no counterpart in the prefab for ApplyGameObjectInstanceChangesToPrefab to
         // update (it throws on null), so it is added instead, as the editor's menu does
