@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 (unreleased)
+## 1.3.0
 
 Installing needs no assembly references any more. If you added `Borealis.Slang` and `Borealis.Shaders` to your project for Level Tools, you can take them out.
 
