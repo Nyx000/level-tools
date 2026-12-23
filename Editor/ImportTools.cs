@@ -71,6 +71,10 @@ public static class ImportTools
         string shader = "", string[] settings = null, bool overwrite = false, string worldSize = "",
         bool? compress = null, int? maxSize = null, bool? mips = null )
     {
+        // First, so that from the file's first change to its save no frame passes: after 0.25 s the editor compiles unsaved
+        // edits by itself, without finishing the frame in hand, and until the save the file is an empty material
+        await Sheet.FrameDrawn();
+
         var full = NewFile( path, "materials/crate.vmat", overwrite );
         if ( MaterialSession.Find( AssetSystem.FindByPath( full ) ) is { IsDirty: true } )
             throw new Exception( $"path '{path}' has unsaved edits in the material editor - save or revert them there first, or pick a new path" );
@@ -187,6 +191,7 @@ public static class ImportTools
         readonly byte[] _before;
         readonly bool _hadMeta;
         readonly MaterialSession _session;
+        readonly List<(string Image, MaterialSession.ImageSetting Setting, float Value)> _imagesBefore = [];
         bool _kept;
         Offer _offer;
 
@@ -241,6 +246,7 @@ public static class ImportTools
 
         public void Dispose()
         {
+            if ( !_kept ) _imagesBefore.ForEach( x => _session.SetImageSetting( x.Image, x.Setting, x.Value ) );
             if ( !_kept && _before is not null ) File.WriteAllBytes( _full, _before );
             if ( !_kept ) _session?.Discard();
             _session?.Release();
@@ -252,13 +258,14 @@ public static class ImportTools
 
         public async Task<(Asset Asset, string Error)> Compile()
         {
-            // An image whose settings changed is reloaded by the save
-            await FrameDrawn();
+            // An image whose settings changed is reloaded by the save, so ImportMaterial waited for a drawn frame
             if ( !_session.TrySave() ) throw new Exception( _session.Error );
             _kept = true;
 
-            // In full: saving compiles only what the file's text changed, and an image can have changed under its name
-            var (asset, error) = await ImportTools.Compile( _full, x => x.Compile( true ) );
+            // In full: saving compiles only what the file's text changed, and an image can have changed under its name. A new
+            // file's save compiled all of it
+            var (asset, error) = _before is null && !_session.CompileFailed ? (_session.Asset, null)
+                : await ImportTools.Compile( _full, x => x.Compile( true ) );
             if ( asset is not null ) await ReloadTextures( asset );
             return (asset, error);
         }
@@ -286,7 +293,7 @@ public static class ImportTools
         // Before a texture is reloaded, which frees the old one. If its pixels were read since the last frame was drawn, the
         // renderer still means to use it, and the editor draws nothing more until it restarts: let a frame go by, then
         // finish the one in hand
-        static async Task FrameDrawn()
+        public static async Task FrameDrawn()
         {
             if ( JoinRenderThread is null )
                 throw new Exception( "This s&box build has no JoinRenderThread, which a material needs to be written safely - look for a newer Level Tools" );
@@ -313,7 +320,7 @@ public static class ImportTools
             _session.Document.Set( "WorldMappingHeight", Invariant( $"{size.y:0}" ), "SystemAttributes" );
         }
 
-        // Kept beside each image, so nothing may be refused after this
+        // Kept beside each image, for every material that uses it: put back if this one isn't saved
         public void SetImages( params (string Key, float? Value)[] settings )
         {
             var images = _offer.Properties.Where( x => x.Texture is not null ).Select( x => _session.Document.Get( x.Name ) ).Where( x => x?.StartsWith( '[' ) == false ).Distinct().ToList();
@@ -324,7 +331,12 @@ public static class ImportTools
                 // One just copied in isn't known yet, and SetImageSetting skips what isn't
                 AssetSystem.RegisterFile( Path.Combine( Project.Current.GetAssetsPath(), image ) );
                 foreach ( var (key, value) in settings )
-                    if ( value is { } v ) _session.SetImageSetting( image, MaterialSession.ImageSettings.First( x => x.Key == key ), v );
+                {
+                    if ( value is not { } v ) continue;
+                    var setting = MaterialSession.ImageSettings.First( x => x.Key == key );
+                    _imagesBefore.Add( (image, setting, MaterialSession.GetImageSetting( image, setting )) );
+                    _session.SetImageSetting( image, setting, v );
+                }
             }
         }
 
