@@ -219,12 +219,13 @@ internal static class MeshEdit
         if ( MathF.Abs( local.Dot( axis ) ) > 0.99f )
             return null;
 
-        var (rotation, scale) = (mesh.Transform.Rotation, mesh.Transform.Scale);
-        var normal = (rotation * (local / scale)).Normal;
-        var turned = rotation * axis;
+        var normal = WorldNormal( mesh.Transform, local );
+        var turned = mesh.Transform.Rotation * axis;
         var u = (turned - normal * turned.Dot( normal )).Normal;
         return (u, u.Cross( normal ));
     }
+
+    internal static Vector3 WorldNormal( Transform transform, Vector3 local ) => (transform.Rotation * (local / transform.Scale)).Normal;
 
     // The grid axes of the face's local normal turn with the object, so equally turned neighbours share one grid
     static (Vector3 U, Vector3 V) TextureAxes( PolygonMesh mesh, FaceHandle face, TextureAlong along )
@@ -311,6 +312,103 @@ internal static class MeshEdit
     // The engine matches its results against full edges, and would act twice on an edge given by both halves
     internal static HalfEdgeHandle[] Edges( PolygonMesh mesh, int[] indices ) =>
         Handles( indices, "edge", mesh.HalfEdgeHandleFromIndex, h => h.IsValid ).Select( h => FullEdge( mesh, h ) ).DistinctBy( h => h.Index ).ToArray();
+
+    /// <summary>A side of a mesh in its own space: the way it faces (null: any) and the box it lies in (null: anywhere).</summary>
+    internal readonly record struct Side( Vector3? Facing, BBox? Inside );
+
+    static readonly (string Name, Vector3 Way)[] Ways =
+        [("up", new( 0, 0, 1 )), ("down", new( 0, 0, -1 )), ("+x", new( 1, 0, 0 )), ("-x", new( -1, 0, 0 )), ("+y", new( 0, 1, 0 )), ("-y", new( 0, -1, 0 ))];
+
+    // 5 degrees; and under 0.8 degrees between two faces the edge is a line on a flat surface
+    const float SameWay = 0.99619f, Flat = 0.9999f;
+
+    /// <summary>The side facing and inside ask for, or null when both are blank.</summary>
+    internal static Side? SideOf( string facing, string inside )
+    {
+        facing = facing?.Trim() ?? "";
+        if ( facing == "" && string.IsNullOrWhiteSpace( inside ) )
+            return null;
+
+        Vector3? way = null;
+        if ( facing != "" && !facing.Equals( "all", StringComparison.OrdinalIgnoreCase ) )
+        {
+            way = Ways.FirstOrDefault( w => w.Name.Equals( facing, StringComparison.OrdinalIgnoreCase ) ) is { Name: not null } named ? named.Way
+                : Vector3.TryParse( facing, System.Globalization.CultureInfo.InvariantCulture, out var given ) ? given
+                : throw new Exception( $"facing '{facing}' isn't a side - give up, down, +x, -x, +y, -y, all, or a direction 'x,y,z'" );
+            RequireFinite( "facing", way.Value.x, way.Value.y, way.Value.z );
+            if ( way.Value.IsNearlyZero() )
+                throw new Exception( "facing can't be a zero direction" );
+            way = way.Value.Normal;
+        }
+
+        if ( string.IsNullOrWhiteSpace( inside ) )
+            return new( way, null );
+
+        var corners = inside.Split( ';', StringSplitOptions.RemoveEmptyEntries );
+        if ( corners.Length != 2 )
+            throw new Exception( $"inside '{inside}' isn't a box - give two opposite corners as 'x,y,z;x,y,z'" );
+        var box = corners.Select( c => McpHelpers.Point( "inside", c ) ).ToArray();
+        RequireFinite( "inside", box.SelectMany( p => new[] { p.x, p.y, p.z } ).ToArray() );
+        return new( way, BBox.FromPoints( box ).Grow( 0.01f ) );
+    }
+
+    static bool Looks( PolygonMesh mesh, FaceHandle face, Vector3? way )
+    {
+        mesh.ComputeFaceNormal( face, out var normal );
+        return way is not { } w || normal.Dot( w ) >= SameWay;
+    }
+
+    internal static FaceHandle[] FacesOn( PolygonMesh mesh, Side side ) => mesh.FaceHandles.Where( f => Looks( mesh, f, side.Facing )
+        && (side.Inside is not { } box || mesh.GetFaceVertices( f ).All( v => box.Contains( mesh.GetVertexPosition( v ) ) )) ).ToArray();
+
+    /// <summary>The rim of a side: edges where one of its faces meets one that isn't. With no direction, every edge its two faces meet in at an angle.</summary>
+    internal static HalfEdgeHandle[] EdgesOn( PolygonMesh mesh, Side side ) => Edges( mesh ).Where( e =>
+    {
+        mesh.GetFacesConnectedToEdge( e, out var a, out var b );
+        if ( mesh.IsEdgeOpen( e ) || !a.IsValid || !b.IsValid )
+            return false;
+
+        mesh.ComputeFaceNormal( a, out var normalA );
+        mesh.ComputeFaceNormal( b, out var normalB );
+        mesh.GetEdgeVertices( e, out var from, out var to );
+        return normalA.Dot( normalB ) < Flat && (side.Facing is null || Looks( mesh, a, side.Facing ) != Looks( mesh, b, side.Facing ))
+            && (side.Inside is not { } box || box.Contains( mesh.GetVertexPosition( from ) ) && box.Contains( mesh.GetVertexPosition( to ) ));
+    } ).ToArray();
+
+    /// <summary>The faces an edit works on: by index, or by side.</summary>
+    internal static FaceHandle[] Faces( PolygonMesh mesh, int[] indices, string facing, string inside ) =>
+        OneSide( "faces", indices, facing, inside ) is not { } side ? Faces( mesh, indices ) : FacesOn( mesh, side ) is { Length: > 0 } picked ? picked : throw NoneOn( mesh, side );
+
+    internal static HalfEdgeHandle[] Edges( PolygonMesh mesh, int[] indices, string facing, string inside ) =>
+        OneSide( "edges", indices, facing, inside ) is not { } side ? Edges( mesh, indices ) : EdgesOn( mesh, side ) is { Length: > 0 } picked ? picked : throw NoneOn( mesh, side );
+
+    static Side? OneSide( string list, int[] indices, string facing, string inside )
+    {
+        var side = SideOf( facing, inside );
+        if ( side is null == (indices is null or []) )
+            throw new Exception( side is null ? $"Give {list} as indices from mesh_get_info, or pick them with facing or inside" : $"Give {list}, or facing and inside, not both" );
+        return side;
+    }
+
+    /// <summary>Why a side picked nothing, with what the mesh has instead.</summary>
+    internal static Exception NoneOn( PolygonMesh mesh, Side side )
+    {
+        var there = FacesOn( mesh, side with { Inside = null } ).Length;
+        if ( there == 0 )
+        {
+            var ways = mesh.FaceHandles.Select( f =>
+            {
+                mesh.ComputeFaceNormal( f, out var n );
+                return Ways.FirstOrDefault( w => n.Dot( w.Way ) >= SameWay ).Name ?? FormattableString.Invariant( $"{n.x:0.##},{n.y:0.##},{n.z:0.##}" );
+            } ).Distinct().ToArray();
+            return new( $"No face of the mesh faces that way within 5 degrees, in the object's own space - its faces look {string.Join( "; ", ways.Take( 16 ) )}{(ways.Length > 16 ? $" and {ways.Length - 16} more ways" : "")}" );
+        }
+
+        var bounds = mesh.CalculateBounds();
+        return new( side.Inside is null || FacesOn( mesh, side ).Length > 0
+            ? "The faces there meet no other face at an angle, so there is no edge to pick - open edges and edges on a flat surface are left out; give edges by index for those"
+            : $"Nothing to pick on that side lies wholly in the box - inside is in the object's own space, where the mesh runs from {bounds.Mins} to {bounds.Maxs}" );
+    }
 
     // The mesh tool files import only MeshEdit statically, so they reach the shared check through here
     internal static void RequireFinite( string name, params float[] values ) => McpHelpers.RequireFinite( name, values );

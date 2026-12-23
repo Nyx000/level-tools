@@ -11,6 +11,8 @@ namespace LevelTools;
 [McpToolset( "mesh" )]
 public static class MeshSurfaceTools
 {
+    public enum TextureFit { None, AlignToFace, AlignToGrid, Fit, Center, Left, Right, Top, Bottom }
+
     /// <summary>
     /// Paint faces with a material, recomputing their texture coordinates as the editor's material tool
     /// does. along lays the grain along one of the object's axes in the same step, as mesh_set_texture_params does,
@@ -48,7 +50,8 @@ public static class MeshSurfaceTools
     /// Change how a texture is projected onto faces: the U and V axes it runs along (world space), its
     /// offset in texels and its scale in units per texel. Only the arguments you give change; each face
     /// keeps the rest of its own, except that scale without offset or axes scales the offset with it, so
-    /// neighbours stay aligned. The user can undo this. Returns the id and how many faces it was given; mesh_get_info reads
+    /// neighbours stay aligned. fit lays a texture out on each face as the editor's face tool does, for a poster, sign or panel; from
+    /// carries it on from another face, for a corner or joint. The user can undo this. Returns the id and how many faces it was given; mesh_get_info reads
     /// the results. The engine derives
     /// axes, offset and scale again from the face's UVs on load, clone and any transform change, so mesh_get_info can
     /// later report other values that map the same.
@@ -60,20 +63,42 @@ public static class MeshSurfaceTools
     /// <param name="offset">Texture offset as 'u,v' in texels.</param>
     /// <param name="scale">Texture scale as 'u,v'. The editor's default is 0.25,0.25.</param>
     /// <param name="along">Axis of the object U follows, projected into each face, instead of uAxis and vAxis - for planks, beams and posts. Faces looking along it keep their own axes. Default changes nothing.</param>
+    /// <param name="fit">Each face on its own. AlignToFace lays the axes in the face's plane, running down it on a wall, and AlignToGrid along the world's nearest axes, both back at offset 0 and scale 0.25 unless you give those too; on an object turned about z the texture then crosses its top and sloped faces askew, where along follows the object. Fit stretches the whole texture over the face; repeat tiles it. Center, Left, Right, Top and Bottom only move the texture, so its middle or that edge meets the face's. Fit and the moves keep each face's axes, or use along or the axes given.</param>
+    /// <param name="repeat">With fit Fit: how many times the texture goes across and down the face, as 'u,v', such as '2,1'. Empty is once each way.</param>
+    /// <param name="from">A face whose texture carries on over the given faces, axes, scale and offset included, turned about the line where the two planes meet, so planks or bricks run round a corner unbroken. Give no other texture argument with it.</param>
+    /// <param name="fromId">Game object id of the mesh from is on, when it is another one, as where two walls meet. Empty is id's own.</param>
     [McpTool( "mesh_set_texture_params" )]
     public static object SetTextureParams( string id, int[] faces = null, string uAxis = "", string vAxis = "", string offset = "", string scale = "",
-        TextureAlong along = TextureAlong.Default )
+        TextureAlong along = TextureAlong.Default, TextureFit fit = TextureFit.None, string repeat = "", int from = -1, string fromId = "" )
     {
         const string Kept = "each face's own";
         var u = McpHelpers.OptionalPoint( "uAxis", uAxis, Kept );
         var v = McpHelpers.OptionalPoint( "vAxis", vAxis, Kept );
         var o = McpHelpers.OptionalVector<Vector2>( "offset", offset, Kept );
         var s = McpHelpers.OptionalVector<Vector2>( "scale", scale, Kept );
+        var tiles = McpHelpers.OptionalVector<Vector2>( "repeat", repeat, "once each way" );
         var (component, session) = ForEdit( id );
         var handles = FacesOrAll( component.Mesh, faces );
 
-        if ( u is null && v is null && o is null && s is null && along == TextureAlong.Default )
-            throw new Exception( "Give at least one of uAxis, vAxis, offset, scale or along" );
+        var none = u is null && v is null && o is null && s is null && along == TextureAlong.Default && fit == TextureFit.None && tiles is null;
+        if ( from != -1 || !string.IsNullOrWhiteSpace( fromId ) )
+        {
+            if ( from == -1 )
+                throw new Exception( "fromId names a mesh but not its face - give from, a face index on it" );
+            if ( !none )
+                throw new Exception( "from sets the axes, offset and scale - give it with no other texture argument, and change them in a call after" );
+            return CarryOn( component, session, handles, from, string.IsNullOrWhiteSpace( fromId ) ? component : ForRead( fromId ) );
+        }
+
+        if ( none )
+            throw new Exception( "Give at least one of uAxis, vAxis, offset, scale, along, fit or from" );
+        var aligns = fit is TextureFit.AlignToFace or TextureFit.AlignToGrid;
+        if ( aligns && (u is not null || v is not null || along != TextureAlong.Default) )
+            throw new Exception( $"fit {fit} sets both axes - leave out uAxis, vAxis and along" );
+        if ( fit != TextureFit.None && !aligns && o is not null || fit == TextureFit.Fit && s is not null )
+            throw new Exception( $"fit {fit} works out the {(fit == TextureFit.Fit ? "offset and scale" : "offset")} itself - leave {(fit == TextureFit.Fit ? "them" : "it")} out{(fit == TextureFit.Fit ? ", or tile with repeat" : "")}" );
+        if ( tiles is { } t && (fit != TextureFit.Fit || !(t.x > 0 && t.y > 0 && float.IsFinite( t.x ) && float.IsFinite( t.y ))) )
+            throw new Exception( fit != TextureFit.Fit ? "repeat goes with fit Fit - use scale to size the texture otherwise" : $"repeat {repeat} must be above 0 both ways" );
         if ( along != TextureAlong.Default && (u is not null || v is not null) )
             throw new Exception( "Give along or uAxis and vAxis, not both - along sets both axes" );
 
@@ -87,6 +112,11 @@ public static class MeshSurfaceTools
         {
             foreach ( var face in handles )
             {
+                if ( fit == TextureFit.AlignToFace )
+                    mesh.TextureAlignToFace( mesh.Transform, face );
+                else if ( fit == TextureFit.AlignToGrid )
+                    mesh.TextureAlignToGrid( mesh.Transform, face );
+
                 mesh.GetFaceTextureParameters( face, out var axisU, out var axisV, out var faceScale );
 
                 var axes = along == TextureAlong.Default ? null : AxesAlong( mesh, face, along );
@@ -99,10 +129,72 @@ public static class MeshSurfaceTools
                 mesh.SetFaceTextureParameters( face, newU, newV, s ?? faceScale );
             }
 
+            if ( fit == TextureFit.None || aligns )
+                return 0;
+
+            // As the editor's face tool: a tiled fit is a whole one scaled down and put back at the face's top left
+            mesh.JustifyFaceTextureParameters( handles, Enum.Parse<PolygonMesh.TextureJustification>( fit.ToString() ), null );
+            if ( tiles is { } times )
+            {
+                foreach ( var face in handles )
+                    mesh.SetTextureScale( face, mesh.GetTextureScale( face ) / times );
+                mesh.JustifyFaceTextureParameters( handles, PolygonMesh.TextureJustification.Left, null );
+                mesh.JustifyFaceTextureParameters( handles, PolygonMesh.TextureJustification.Top, null );
+            }
+
             return 0;
         } );
 
         return new { Id = component.GameObject.Id, Faces = handles.Length };
+    }
+
+    // The engine's TextureWrapFromFace needs an edge both faces share, which two objects never have. Turning about the
+    // line their planes meet in does the same there, since texture axes and offsets are in world space
+    static object CarryOn( MeshComponent component, Editor.SceneEditorSession session, HalfEdgeMesh.FaceHandle[] faces, int from, MeshComponent source )
+    {
+        var start = Faces( source.Mesh, [from] )[0];
+        if ( source == component )
+            faces = faces.Where( f => f != start ).ToArray();
+        if ( faces.Length == 0 )
+            throw new Exception( $"Face {from} is the only face given - from carries its texture on to others" );
+
+        source.Mesh.GetFaceTextureParameters( start, out var u, out var v, out var scale );
+        if ( ((Vector3)u).IsNearlyZero() || ((Vector3)v).IsNearlyZero() || scale.x == 0 || scale.y == 0 )
+            throw new Exception( $"Face {from} has no texture layout to carry on - set one with fit AlignToFace first" );
+        var (normal, point) = PlaneOf( source.Mesh, start );
+        var turns = faces.Select( f =>
+        {
+            var (n, p) = PlaneOf( component.Mesh, f );
+            if ( normal.Dot( n ) > 0.99999f )
+                return (Turn: Rotation.Identity, On: point);
+            var axis = Vector3.Cross( normal, n );
+            if ( axis.Length < 0.01f )
+                throw new Exception( $"Face {f.Index} faces directly away from face {from}, so their planes never meet and the texture has no corner to turn - carry it round by way of a face between them" );
+
+            // The point on both planes nearest the source face's centre
+            var into = Vector3.Cross( axis, normal );
+            return (Rotation.FromAxis( axis.Normal, MathF.Atan2( axis.Length, normal.Dot( n ) ) * 180 / MathF.PI ), point + into * ((p - point).Dot( n ) / into.Dot( n )));
+        } ).ToArray();
+
+        Edit( session, component, "Carry Texture", mesh =>
+        {
+            foreach ( var (face, (turn, on)) in faces.Zip( turns ) )
+            {
+                Vector3 newU = turn * (Vector3)u, newV = turn * (Vector3)v;
+                mesh.SetFaceTextureParameters( face, new Vector4( newU, u.w + on.Dot( (Vector3)u - newU ) / scale.x ),
+                    new Vector4( newV, v.w + on.Dot( (Vector3)v - newV ) / scale.y ), scale );
+            }
+
+            return 0;
+        } );
+
+        return new { Id = component.GameObject.Id, Faces = faces.Length };
+    }
+
+    static (Vector3 Normal, Vector3 Point) PlaneOf( PolygonMesh mesh, FaceHandle face )
+    {
+        mesh.ComputeFaceNormal( face, out var normal );
+        return (WorldNormal( mesh.Transform, normal ), mesh.Transform.PointToWorld( mesh.GetFaceCenter( face ) ));
     }
 
     /// <summary>

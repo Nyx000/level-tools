@@ -15,18 +15,21 @@ public static class MeshFaceTools
     /// Extrude faces: move them out and join them to where they were with new side faces. By default
     /// they move along their average normal by distance; offset moves them by an exact local vector
     /// instead. Side faces take texture scale and axes from the faces they stand on. The user can undo this. Returns the moved and the new side faces' indices,
-    /// to extrude again or paint the sides with mesh_set_face_material.
+    /// to extrude again or paint the sides with mesh_set_face_material, and Picked, the faces it was given or found (the first 64; PickedTotal counts them all).
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="faces">Face indices from mesh_get_info.</param>
     /// <param name="distance">How far to move the faces along their average normal. Negative pushes them in.</param>
     /// <param name="offset">Exact offset as 'x,y,z' in the object's local space. Overrides distance.</param>
+    /// <param name="facing">Instead of faces: every face that faces this way, in the object's own space: up, down, +x, -x, +y, -y, all, or a direction 'x,y,z'; within 5 degrees.</param>
+    /// <param name="inside">Instead of faces, or with facing to narrow it: a box in the object's own space as two corners 'x,y,z;x,y,z'; only faces wholly in it are picked.</param>
     [McpTool( "mesh_extrude_faces" )]
-    public static object ExtrudeFaces( string id, int[] faces, float distance = 50f, string offset = "" )
+    public static object ExtrudeFaces( string id, int[] faces = null, float distance = 50f, string offset = "", string facing = "", string inside = "" )
     {
         var exact = McpHelpers.OptionalPoint( "offset", offset, "distance along the average normal" );
         var (component, session) = ForEdit( id );
-        var handles = Faces( component.Mesh, faces );
+        var handles = Faces( component.Mesh, faces, facing, inside );
+        var picked = Indices( handles );
 
         RequireFinite( "distance", distance );
         if ( exact is { } o )
@@ -43,22 +46,26 @@ public static class MeshFaceTools
             return (newFaces, connecting);
         } );
 
-        return new { Id = component.GameObject.Id, Offset = move, Faces = Indices( moved ), SideFaces = Indices( sides ), Mesh = Counts( component.Mesh ) };
+        return new { Id = component.GameObject.Id, Offset = move, Faces = Indices( moved ), SideFaces = Indices( sides ), Mesh = Counts( component.Mesh ),
+            Picked = Capped( picked ), PickedTotal = picked.Length };
     }
 
     /// <summary>
     /// Delete faces, leaving a hole with open edges. Vertices no face uses any more go too. The user can
     /// undo this. Indices of other faces can change - call mesh_get_info again before the next edit. Returns RimEdges,
     /// the hole's open edges (the first 64; RimEdgesTotal counts them all), which mesh_bridge_edges, mesh_extend_edges
-    /// and mesh_add_face take as they are.
+    /// and mesh_add_face take as they are, and Picked, the faces removed by their old indices (the first 64; Removed counts them all).
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="faces">Face indices from mesh_get_info.</param>
+    /// <param name="facing">Instead of faces: every face that faces this way, in the object's own space: up, down, +x, -x, +y, -y, all, or a direction 'x,y,z'; within 5 degrees.</param>
+    /// <param name="inside">Instead of faces, or with facing to narrow it: a box in the object's own space as two corners 'x,y,z;x,y,z'; only faces wholly in it are picked.</param>
     [McpTool( "mesh_remove_faces" )]
-    public static object RemoveFaces( string id, int[] faces )
+    public static object RemoveFaces( string id, int[] faces = null, string facing = "", string inside = "" )
     {
         var (component, session) = ForEdit( id );
-        var handles = Faces( component.Mesh, faces );
+        var handles = Faces( component.Mesh, faces, facing, inside );
+        var picked = Indices( handles );
 
         var rim = Edit( session, component, "Remove Faces", mesh =>
         {
@@ -73,7 +80,8 @@ public static class MeshFaceTools
                 .Where( e => e.IsValid && mesh.IsEdgeOpen( e ) ).Select( e => FullEdge( mesh, e ).Index ).Distinct().ToArray();
         } );
 
-        return new { Id = component.GameObject.Id, Removed = handles.Length, Mesh = Counts( component.Mesh ), RimEdges = Capped( rim ), RimEdgesTotal = rim.Length };
+        return new { Id = component.GameObject.Id, Removed = handles.Length, Mesh = Counts( component.Mesh ), RimEdges = Capped( rim ), RimEdgesTotal = rim.Length,
+            Picked = Capped( picked ) };
     }
 
     /// <summary>
@@ -231,7 +239,10 @@ public static class MeshFaceTools
     /// <summary>
     /// Slice faces into a grid of cutsX by cutsY extra cuts, measured along each face's own corners. Works
     /// best on four-cornered faces. The user can undo this. Returns the resulting faces' indices, such as
-    /// for mesh_extrude_faces to sink or raise a panel.
+    /// for mesh_extrude_faces to sink or raise a panel, and Cells: for each, the face it was cut From, its Row and Column, and its
+    /// Center (local). Columns count the parts cutsX makes and rows those cutsY makes, both from 0 at the low end of the
+    /// object's x, y or z axis they run nearest, so on a block's side row 0 is the bottom one
+    /// (the first 256; CellsTotal counts them all).
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="faces">Face indices from mesh_get_info.</param>
@@ -247,17 +258,55 @@ public static class MeshFaceTools
             throw new Exception( "Give at least one cut" );
 
         var added = new List<FaceHandle>();
+        var cells = new List<object>();
         Edit( session, component, "Quad Slice Faces", mesh =>
         {
-            // 60 degrees is the corner angle the editor's slice uses to find a face's four corners
-            mesh.QuadSliceFaces( handles, cutsX, cutsY, 60f, added );
+            // One at a time, as the engine's own loop goes, to know which face each new one came from
+            foreach ( var face in handles )
+            {
+                // 60 degrees is the corner angle the editor's slice uses to find a face's four corners
+                const float CornerAngle = 60f;
+                var corners = mesh.GetFaceVertices( face ).ToList();
+                if ( corners.Count != 4 )
+                    mesh.FindCornerVerticesForFace( face, CornerAngle, out corners );
+                var at = corners.Select( mesh.GetVertexPosition ).ToArray();
+
+                var made = new List<FaceHandle>();
+                mesh.QuadSliceFaces( [face], cutsX, cutsY, CornerAngle, made );
+                added.AddRange( made );
+                if ( made.Count > 0 && cells.Count < MostCells )
+                    cells.AddRange( Cells( mesh, made.Take( MostCells - cells.Count ), face, at, cutsX + 1, cutsY + 1 ) );
+            }
 
             // The slice leaves the new faces' UVs unset; the editor's slice recomputes them the same way
             mesh.ComputeFaceTextureCoordinatesFromParameters();
             return 0;
         } );
 
-        return new { Id = component.GameObject.Id, Faces = Indices( added ), Mesh = Counts( component.Mesh ) };
+        return new { Id = component.GameObject.Id, Faces = Indices( added ), Mesh = Counts( component.Mesh ), Cells = cells, CellsTotal = added.Count };
+    }
+
+    // About 30 KB of reply; a finer grid is for blending or sculpting, where nobody picks a cell by number
+    const int MostCells = 256;
+
+    // The engine lists new faces in the order it cut them. The slice lays its cuts evenly between the old corners, the
+    // first set along corner 0 to 1, so a cell is the one whose middle this face's is nearest
+    static IEnumerable<object> Cells( PolygonMesh mesh, IEnumerable<FaceHandle> faces, FaceHandle from, Vector3[] corners, int columns, int rows )
+    {
+        Vector3 At( float x, float y ) => Vector3.Lerp( Vector3.Lerp( corners[0], corners[1], x ), Vector3.Lerp( corners[3], corners[2], x ), y );
+        static bool Falls( Vector3 way ) => new[] { way.x, way.y, way.z }.MaxBy( MathF.Abs ) < 0;
+
+        var (down, left) = (Falls( At( 0.5f, 1 ) - At( 0.5f, 0 ) ), Falls( At( 1, 0.5f ) - At( 0, 0.5f ) ));
+        var grid = Enumerable.Range( 0, columns ).SelectMany( c => Enumerable.Range( 0, rows ).Select( r =>
+            (Row: down ? rows - 1 - r : r, Column: left ? columns - 1 - c : c, Middle: At( (c + 0.5f) / columns, (r + 0.5f) / rows )) ) ).ToArray();
+
+        return faces.Select( face =>
+        {
+            // The bounds' middle: a neighbour's cuts can leave extra corners along one side, which pull the average off it
+            var middle = BBox.FromPoints( mesh.GetFaceVertices( face ).Select( mesh.GetVertexPosition ) ).Center;
+            var cell = grid.MinBy( x => x.Middle.Distance( middle ) );
+            return (object)new { face.Index, From = from.Index, cell.Row, cell.Column, Center = mesh.GetFaceCenter( face ) };
+        } ).ToArray();
     }
 
     /// <summary>

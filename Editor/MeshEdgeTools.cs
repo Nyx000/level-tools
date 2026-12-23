@@ -17,7 +17,7 @@ public static class MeshEdgeTools
     /// larger of the two faces, which leaves one seam, against the other. On the rim of a recess, such as a sunk panel,
     /// the engine cuts each corner short; for a true mitre, first merge the two coplanar edges that meet the rim at
     /// each corner with mesh_dissolve_edges. The user can undo this. Returns the new faces' indices, to paint the
-    /// bevel apart with mesh_set_face_material.
+    /// bevel apart with mesh_set_face_material, and Picked, the edges it rounded by their old indices (the first 64; PickedTotal counts them all).
     /// </summary>
     /// <param name="id">Game object id of the mesh.</param>
     /// <param name="edges">Edge indices from mesh_get_info.</param>
@@ -25,11 +25,14 @@ public static class MeshEdgeTools
     /// <param name="segments">Faces across the bevel, 1 to 32.</param>
     /// <param name="shape">0 to 1, needs 2 or more segments. 0 is a flat chamfer, 0.42 a true round, 1 keeps the original sharp corner.</param>
     /// <param name="smoothing">Set the whole mesh's smoothing angle as well, 0 to 180 degrees. About 5 keeps the flat faces beside the bevel flat. Leave out to keep the mesh's own.</param>
+    /// <param name="facing">Instead of edges: the rim of the side that faces this way, in the object's own space: up, down, +x, -x, +y, -y, all, or a direction 'x,y,z'; within 5 degrees. all is every edge whose two faces meet at an angle. Open edges and edges on a flat surface are never picked. The floor of a recess faces up too: narrow with inside.</param>
+    /// <param name="inside">Instead of edges, or with facing to narrow it: a box in the object's own space as two corners 'x,y,z;x,y,z'; only edges wholly in it are picked.</param>
     [McpTool( "mesh_bevel_edges" )]
-    public static object BevelEdges( string id, int[] edges, float distance = 5f, [Sandbox.Range( 1, 32 )] int segments = 1, [Sandbox.Range( 0, 1 )] float shape = 0.42f, float? smoothing = null )
+    public static object BevelEdges( string id, int[] edges = null, float distance = 5f, [Sandbox.Range( 1, 32 )] int segments = 1, [Sandbox.Range( 0, 1 )] float shape = 0.42f, float? smoothing = null,
+        string facing = "", string inside = "" )
     {
         var (component, session) = ForEdit( id );
-        var handles = Edges( component.Mesh, edges );
+        var handles = Edges( component.Mesh, edges, facing, inside );
 
         RequireFinite( "distance and shape", distance, shape );
         if ( distance <= 0 )
@@ -43,6 +46,7 @@ public static class MeshEdgeTools
         if ( distance >= limit )
             throw new Exception( $"Distance {distance} folds face {face}: the cuts either side of edge {edge} cross, leaving a face the engine can't triangulate, so it neither renders nor collides - stay under {limit:0.##}" );
 
+        var picked = EdgeIndices( handles );
         var added = new List<FaceHandle>();
         var ok = Edit( session, component, "Bevel Edges", mesh =>
         {
@@ -58,12 +62,6 @@ public static class MeshEdgeTools
             mesh.ComputeFaceTextureParametersFromCoordinates( added );
             WrapBevel( mesh, sides, added );
 
-            // With one segment the engine gives the corner triangles where a bevel stops no material, so they draw
-            // as the default grey: each takes its bevel's, or failing that a neighbour's
-            foreach ( var face in added.Where( f => mesh.GetFaceMaterial( f ) is null ) )
-                if ( Neighbours( mesh, face ).OrderByDescending( added.Contains ).Select( mesh.GetFaceMaterial ).FirstOrDefault( m => m is not null ) is { } material )
-                    mesh.SetFaceMaterial( face, material );
-
             component.SmoothingAngle = smoothing ?? component.SmoothingAngle;
             return true;
         }, ok => ok );
@@ -71,7 +69,8 @@ public static class MeshEdgeTools
         if ( !ok )
             throw Refused( "bevel those edges" );
 
-        return new { Id = component.GameObject.Id, Faces = Indices( added ), Mesh = Counts( component.Mesh ) };
+        return new { Id = component.GameObject.Id, Faces = Indices( added ), Mesh = Counts( component.Mesh ),
+            Picked = Capped( picked ), PickedTotal = picked.Length };
     }
 
     /// <summary>

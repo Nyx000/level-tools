@@ -12,6 +12,8 @@ public static class MeshTools
 {
     public enum MeshPart { Faces, Edges, Vertices }
 
+    public enum MeshSpace { Local, World }
+
     /// <summary>
     /// Create a game object with a box-shaped MeshComponent centred on position, set up as the editor's
     /// block tool does (static, mesh collision, textures aligned to the grid). Textures of all the mesh_create tools
@@ -238,7 +240,8 @@ public static class MeshTools
     /// <summary>
     /// A mesh's faces, edges and vertices with the indices the other mesh tools take, plus its collision
     /// type, smoothing angle and local bounds. Positions, normals and bounds are in the object's local space, the space
-    /// every mesh edit tool works in. An edge is listed by one of its two half-edge indices; either works.
+    /// every mesh edit tool works in, unless space is World. facing and inside list only what the edit tools that take them
+    /// would pick. For a group of meshes, summary gives one row each. An edge is listed by one of its two half-edge indices; either works.
     /// Each edge lists the faces it borders, up to two and without repeats: one for an open edge, two otherwise;
     /// an edge on no face lists none and is open. Indices can have gaps after faces or vertices are removed.
     /// Each face also gives its texture projection as mesh_set_texture_params takes it; each vertex its paint
@@ -251,17 +254,43 @@ public static class MeshTools
     /// <param name="limit">Most faces, edges and vertices to list of each kind. Default 100, max 1000. The counts are always complete. Each kind is cut off on its own, so a listed edge can name a face past the limit; it is still a valid index.</param>
     /// <param name="include">Which kinds to list: Faces, Edges, Vertices. Empty lists all three; one left out is null. A large mesh's full listing runs to hundreds of KB.</param>
     /// <param name="offset">How many of each kind to skip first, in listing order, to read a mesh over limit in pages: offset 0, then limit, and so on.</param>
+    /// <param name="facing">List only one side: the faces that face this way, the edges of its rim that mesh_bevel_edges would round, and their vertices. up, down, +x, -x, +y, -y, all, or a direction 'x,y,z', always in the object's own space; within 5 degrees.</param>
+    /// <param name="inside">List only the faces and edges wholly in a box, given as two corners 'x,y,z;x,y,z', always in the object's own space; with facing, both apply.</param>
+    /// <param name="space">Local, or World for positions, face centres, normals and bounds in world space, as the trace tools and scene_tree give them. The edit tools take Local.</param>
+    /// <param name="summary">One row per mesh at or under id instead: id, name, world bounds, face count, open edges and materials, with no listings. limit and offset page the rows. id can be a group with no mesh of its own.</param>
     [McpTool.ReadOnly( "mesh_get_info" )]
-    public static object GetInfo( string id, [Sandbox.Range( 0, 1000 )] int limit = 100, MeshPart[] include = null, int offset = 0 )
+    public static object GetInfo( string id, [Sandbox.Range( 0, 1000 )] int limit = 100, MeshPart[] include = null, int offset = 0,
+        string facing = "", string inside = "", MeshSpace space = MeshSpace.Local, bool summary = false )
     {
         if ( offset < 0 )
             throw new Exception( $"offset {offset} can't be below 0" );
+
+        var side = SideOf( facing, inside );
+        if ( summary )
+            return side is null && include is null or [] ? Summary( id, limit, offset )
+                : throw new Exception( "summary lists no faces, edges or vertices - leave out facing, inside and include, or read one mesh without summary" );
 
         bool Listed( MeshPart part ) => include is null or [] || include.Contains( part );
 
         var component = ForRead( id );
         var mesh = component.Mesh;
-        var bounds = mesh.CalculateBounds();
+        var world = space == MeshSpace.World;
+        var place = world ? component.WorldTransform : Transform.Zero;
+        var bounds = mesh.CalculateBounds( place );
+
+        var (faces, edges, vertices) = (mesh.FaceHandles, Edges( mesh ), mesh.VertexHandles);
+        if ( side is { } picked )
+        {
+            var (on, rim) = (FacesOn( mesh, picked ), EdgesOn( mesh, picked ));
+            if ( on.Length + rim.Length == 0 )
+                throw NoneOn( mesh, picked );
+            var corners = on.SelectMany( mesh.GetFaceVertices ).Concat( rim.SelectMany( e =>
+            {
+                mesh.GetEdgeVertices( e, out var a, out var b );
+                return new[] { a, b };
+            } ) ).ToHashSet();
+            (faces, edges, vertices) = (on, rim, mesh.VertexHandles.Where( corners.Contains ));
+        }
 
         return new
         {
@@ -272,7 +301,7 @@ public static class MeshTools
             component.SmoothingAngle,
             Mesh = Counts( mesh ),
             Bounds = new { bounds.Mins, bounds.Maxs },
-            Faces = !Listed( MeshPart.Faces ) ? null : mesh.FaceHandles.Skip( offset ).Take( limit ).Select( f =>
+            Faces = !Listed( MeshPart.Faces ) ? null : faces.Skip( offset ).Take( limit ).Select( f =>
             {
                 mesh.ComputeFaceNormal( f, out var normal );
                 mesh.GetFaceTextureParameters( f, out var axisU, out var axisV, out var scale );
@@ -280,8 +309,8 @@ public static class MeshTools
                 {
                     f.Index,
                     Material = mesh.GetFaceMaterial( f )?.ResourcePath,
-                    Normal = normal,
-                    Center = mesh.GetFaceCenter( f ),
+                    Normal = world ? WorldNormal( place, normal ) : normal,
+                    Center = place.PointToWorld( mesh.GetFaceCenter( f ) ),
                     Vertices = mesh.GetFaceVertices( f ).Select( v => v.Index ).ToArray(),
                     UAxis = (Vector3)axisU,
                     VAxis = (Vector3)axisV,
@@ -289,16 +318,41 @@ public static class MeshTools
                     Scale = scale
                 };
             } ).ToArray(),
-            Edges = !Listed( MeshPart.Edges ) ? null : Edges( mesh ).Skip( offset ).Take( limit ).Select( e =>
+            Edges = !Listed( MeshPart.Edges ) ? null : edges.Skip( offset ).Take( limit ).Select( e =>
             {
                 mesh.GetEdgeVertices( e, out var a, out var b );
                 mesh.GetFacesConnectedToEdge( e, out var faceA, out var faceB );
                 return new { e.Index, Vertices = new[] { a.Index, b.Index }, Open = mesh.IsEdgeOpen( e ), Faces = Indices( [faceA, faceB] ).Distinct().ToArray() };
             } ).ToArray(),
-            Vertices = !Listed( MeshPart.Vertices ) ? null : mesh.VertexHandles.Skip( offset ).Take( limit ).Select( v =>
+            Vertices = !Listed( MeshPart.Vertices ) ? null : vertices.Skip( offset ).Take( limit ).Select( v =>
             {
                 var corners = mesh.GetFaceVerticesConnectedToVertex( v, out var all ) ? all.Where( c => mesh.GetHalfEdgeFace( c ).IsValid ).ToArray() : [];
-                return new { v.Index, Position = mesh.GetVertexPosition( v ), Color = Agreed( corners, mesh.GetVertexColor ), Blend = Agreed( corners, mesh.GetVertexBlend ) };
+                return new { v.Index, Position = place.PointToWorld( mesh.GetVertexPosition( v ) ), Color = Agreed( corners, mesh.GetVertexColor ), Blend = Agreed( corners, mesh.GetVertexBlend ) };
+            } ).ToArray()
+        };
+    }
+
+    static object Summary( string id, int limit, int offset )
+    {
+        var go = McpHelpers.FindByGuid( id );
+        var all = go.Components.GetAll<MeshComponent>( FindMode.EverythingInSelfAndDescendants ).Where( c => c.Mesh is not null ).ToArray();
+        return new
+        {
+            go.Id,
+            go.Name,
+            Total = all.Length,
+            Meshes = all.Skip( offset ).Take( limit ).Select( c =>
+            {
+                var bounds = c.Mesh.CalculateBounds( c.WorldTransform );
+                return new
+                {
+                    c.GameObject.Id,
+                    c.GameObject.Name,
+                    Bounds = new { bounds.Mins, bounds.Maxs },
+                    Faces = c.Mesh.FaceHandles.Count(),
+                    OpenEdges = Edges( c.Mesh ).Count( c.Mesh.IsEdgeOpen ),
+                    Materials = c.Mesh.FaceHandles.Select( f => c.Mesh.GetFaceMaterial( f )?.ResourcePath ).Distinct().ToArray()
+                };
             } ).ToArray()
         };
     }
