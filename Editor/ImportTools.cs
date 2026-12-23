@@ -401,7 +401,7 @@ public static class ImportTools
     /// <param name="collision">Hull (a convex hull around each separate piece), Mesh (the exact triangles, for what never moves) or None.</param>
     /// <param name="collisionSource">A mesh file to make the collision from. Empty uses source.</param>
     /// <param name="materials">Material per name in the mesh file, as 'name=materials/crate.vmat'; the name's case doesn't matter.</param>
-    /// <param name="lods">Simpler meshes for further away, nearest first, each a file, 'models/crate_lod1.fbx@35', or a share of source's triangles for the engine to simplify it to, '0.5@15' (0.05 to 0.95; it keeps hard edges and texture seams, so it can stop short: see LodTriangles). The number after @ grows as the model gets smaller on screen and is not a distance: 1920 wide, it switches at very roughly 8.6 units away per point.</param>
+    /// <param name="lods">Simpler meshes for further away, nearest first, each a file, 'models/crate_lod1.fbx@35', or a share of source's triangles for the engine to simplify it to, '0.5@15' (0.05 to 0.95; it keeps hard edges and texture seams, so it can stop short: see LodTriangles). The number after @ is not a distance: in a view 1920 wide with a field of view of 60, the level takes over 33 units away per point (19 at 90), and proportionally further in a wider view or on a scaled-up object.</param>
     /// <param name="surface">Physics surface of the collision, e.g. 'wood'. Empty is 'default'.</param>
     /// <param name="overwrite">Replace the file if it exists.</param>
     /// <param name="collisionHulls">For Hull: PerPiece, or One around the whole mesh, which fills the gaps between pieces.</param>

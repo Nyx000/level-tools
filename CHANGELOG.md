@@ -14,7 +14,7 @@ Installing needs no assembly references any more. If you added `Borealis.Slang` 
 **Import**
 
 - `import_material`: an image changed under its own name shows at once, without restarting the editor. New `compress`, `maxSize` and `mips` set how images are compiled (for every material using them). It refuses to overwrite a material with unsaved edits, and gives the compiler's reason when it can't use a shader.
-- `import_model`: a `lods` entry can be a share of the triangles, such as `0.5@15`, and the engine makes the lighter mesh. New `collisionHulls`, `collisionCorners` and `collisionSimplify`. It returns `Bounds`, `PhysicsBounds`, `LodTriangles` and `CollisionCorners`.
+- `import_model`: a `lods` entry can be a share of the triangles, such as `0.5@15`, and the engine makes the lighter mesh. The description of its switch numbers was wrong: a lighter mesh takes over about 33 units away per point (1920 wide, field of view 60), four times further than it said. New `collisionHulls`, `collisionCorners` and `collisionSimplify`. It returns `Bounds`, `PhysicsBounds`, `LodTriangles` and `CollisionCorners`.
 
 **Navmesh**
 
