@@ -259,18 +259,7 @@ public static class MeshEdgeTools
     // there and removes the second's object; built aside here, so a refusal leaves both meshes as they were
     static object BridgeAcross( MeshComponent component, Editor.SceneEditorSession session, int[] edgesA, int[] edgesB, string idB )
     {
-        var (other, otherSession) = ForEdit( idB );
-        if ( other == component )
-            throw new Exception( "idB is the same mesh as id - leave idB out to bridge two edges of one mesh" );
-        if ( otherSession != session )
-            throw new Exception( "id and idB are in different scenes - a bridge joins meshes in one scene" );
-
-        var go = other.GameObject;
-        if ( go.Children.Count > 0 )
-            throw new Exception( $"'{go.Name}' has a child ('{go.Children[0].Name}'), and bridging removes its object - move its children elsewhere first" );
-        if ( go.Components.GetAll().FirstOrDefault( c => c != other ) is { } extra )
-            throw new Exception( $"'{go.Name}' has a {extra.GetType().Name} besides its mesh, and bridging removes its object - remove the component or bridge the other way round" );
-
+        var other = SecondMesh( component, session, idB, "idB", "mesh_bridge_edges", removed: true, "bridge the other way round: swap id with idB and edgesA with edgesB" );
         var (a, b) = (OpenEdges( component.Mesh, edgesA, "id" ), OpenEdges( other.Mesh, edgesB, "idB" ));
         if ( a.DistinctBy( e => e.Index ).Count() < a.Length || b.DistinctBy( e => e.Index ).Count() < b.Length )
             throw new Exception( "An edge is in edgesA or edgesB twice - each open edge can be bridged once" );
@@ -288,13 +277,8 @@ public static class MeshEdgeTools
 
         CarryTexture( merged, faces );
 
-        using var sceneScope = session.Scene.Push();
-        using ( session.UndoScope( "Bridge Edges" ).WithComponentChanges( component ).WithGameObjectDestructions( go ).Push() )
-        {
-            component.Mesh = merged;
-            component.RebuildMesh();
-            go.DestroyImmediate();
-        }
+        var placed = Replace( session, component, "Bridge Edges", merged, other.GameObject );
+        faces = faces.Select( f => placed[f] ).ToList();
 
         return new { Id = component.GameObject.Id, Face = faces[0].Index, Faces = Indices( faces ), Merged = idB, Mesh = Counts( component.Mesh ) };
     }

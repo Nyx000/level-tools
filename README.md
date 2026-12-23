@@ -1,6 +1,6 @@
 # Level Tools
 
-Level Tools is an s&box editor add-on that adds 80 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, static flags and the scene compiler, the project's collision rules with the object tags they act on, checks with the player's own body, movement and input, and materials and models imported from files. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
+Level Tools is an s&box editor add-on that adds 81 tools to the editor's built-in MCP server, so an AI agent connected to the editor can build levels with the engine's own systems: native Terrain, editable `MeshComponent` geometry, the navmesh, prefabs and their overrides, filtered physics traces, static flags and the scene compiler, the project's collision rules with the object tags they act on, checks with the player's own body, movement and input, and materials and models imported from files. It is made for precise edits a person asks for (raise this hill, bevel that edge, make this a prefab and apply the change to every copy), not for procedural content generation.
 
 ## Why not just `run_csharp`?
 
@@ -70,6 +70,7 @@ On a 4096 to 8192 terrain every terrain write stages an upload of the whole map,
 | `mesh_add_face` | Add a face through existing vertices, such as to close a hole left by mesh_remove_faces. | yes |
 | `mesh_bevel_edges` | Round off edges, given by index or as the rim of a side (`facing`, `inside`): replace each with a band of faces cut distance back into its neighbours, the texture wrapped round it. | yes |
 | `mesh_bevel_vertices` | Cut corners off: replace each vertex with a small face whose corners sit distance along each edge that met there, textured from its neighbours; returns the corner faces. | yes |
+| `mesh_boolean` | Cut one mesh with another, join two into one, or keep only their overlap, as the editor's Boolean Tool does: open a doorway, window or arch in a wall that is already there, flush sides included. The cut takes the wall's material; a result with holes is refused. | yes |
 | `mesh_bridge_edges` | Join two open edges with a new face, or several pairs in one step, on one mesh or across two (the second is merged in, as the editor's bridge tool does); new faces are textured from their neighbours. | yes |
 | `mesh_clip_faces` | Cut faces along a plane in the object's local space, splitting every face it crosses; returns the edges along the cut. | yes |
 | `mesh_connect_vertices` | Split a face by adding an edge between two of its vertices. | yes |

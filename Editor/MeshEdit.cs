@@ -82,6 +82,44 @@ internal static class MeshEdit
         return result;
     }
 
+    /// <summary>The other mesh of an edit that takes two, checked: another mesh of the same scene and, when the edit removes its object, one that is only a mesh.</summary>
+    internal static MeshComponent SecondMesh( MeshComponent first, SceneEditorSession session, string id, string parameter, string tool, bool removed, string instead )
+    {
+        var (other, otherSession) = ForEdit( id );
+        if ( other == first )
+            throw new Exception( $"{parameter} is the same mesh as id - {tool} takes a second mesh there" );
+        if ( otherSession != session )
+            throw new Exception( $"id and {parameter} are in different scenes - {tool} works on meshes in one scene" );
+
+        var go = other.GameObject;
+        if ( removed && go.Children.Count > 0 )
+            throw new Exception( $"'{go.Name}' has a child ('{go.Children[0].Name}'), and {tool} removes its object - move its children elsewhere first, or {instead}" );
+        if ( removed && go.Components.GetAll().FirstOrDefault( c => c != other ) is { } extra )
+            throw new Exception( $"'{go.Name}' has a {extra.GetType().Name} besides its mesh, and {tool} removes its object - remove the component first, or {instead}" );
+
+        return other;
+    }
+
+    /// <summary>
+    /// Put what was built aside into a component's mesh, and remove the object that went into it (null: none), in one undo step.
+    /// Returns where each face went. The mesh itself stays: it holds settings of an imported map that no copy can be given.
+    /// </summary>
+    internal static Dictionary<FaceHandle, FaceHandle> Replace( SceneEditorSession session, MeshComponent component, string undoName, PolygonMesh mesh, GameObject removed )
+    {
+        using var sceneScope = session.Scene.Push();
+        var undo = session.UndoScope( undoName ).WithComponentChanges( component );
+        if ( removed is not null )
+            undo = undo.WithGameObjectDestructions( removed );
+        using ( undo.Push() )
+        {
+            component.Mesh.RemoveFaces( component.Mesh.FaceHandles.ToArray() );
+            component.Mesh.MergeMesh( mesh, Transform.Zero, out _, out _, out var faces );
+            component.RebuildMesh();
+            removed?.DestroyImmediate();
+            return faces;
+        }
+    }
+
     static void RollBack( SceneEditorSession session, UndoSystem.Entry before, UndoSystem.Entry[] redo, bool unsaved, string failure, Exception cause )
     {
         var history = session.UndoSystem;
@@ -239,13 +277,13 @@ internal static class MeshEdit
         return (mesh.Transform.Rotation * u, mesh.Transform.Rotation * v);
     }
 
-    static void SetTextureAxes( PolygonMesh mesh, FaceHandle face, TextureAlong along, Vector2 scale, Vector2 offset = default )
+    internal static void SetTextureAxes( PolygonMesh mesh, FaceHandle face, TextureAlong along, Vector2 scale, Vector2 offset = default )
     {
         var (u, v) = TextureAxes( mesh, face, along );
         mesh.SetFaceTextureParameters( face, new Vector4( u, offset.x ), new Vector4( v, offset.y ), scale );
     }
 
-    static TextureAlong AlongOf( PolygonMesh mesh, FaceHandle face )
+    internal static TextureAlong AlongOf( PolygonMesh mesh, FaceHandle face )
     {
         mesh.GetFaceTextureParameters( face, out var u, out _, out _ );
         return Enum.GetValues<TextureAlong>().FirstOrDefault( x => MathF.Abs( TextureAxes( mesh, face, x ).U.Dot( ((Vector3)u).Normal ) ) > 0.999f );
@@ -321,6 +359,10 @@ internal static class MeshEdit
 
     // 5 degrees; and under 0.8 degrees between two faces the edge is a line on a flat surface
     const float SameWay = 0.99619f, Flat = 0.9999f;
+
+    /// <summary>A direction in the words facing takes.</summary>
+    internal static string Look( Vector3 n ) =>
+        Ways.FirstOrDefault( w => n.Dot( w.Way ) >= SameWay ).Name ?? FormattableString.Invariant( $"{n.x:0.##},{n.y:0.##},{n.z:0.##}" );
 
     /// <summary>The side facing and inside ask for, or null when both are blank.</summary>
     internal static Side? SideOf( string facing, string inside )
@@ -404,7 +446,7 @@ internal static class MeshEdit
             var ways = mesh.FaceHandles.Select( f =>
             {
                 mesh.ComputeFaceNormal( f, out var n );
-                return Ways.FirstOrDefault( w => n.Dot( w.Way ) >= SameWay ).Name ?? FormattableString.Invariant( $"{n.x:0.##},{n.y:0.##},{n.z:0.##}" );
+                return Look( n );
             } ).Distinct().ToArray();
             return new( $"No face of the mesh faces that way within 5 degrees, in the object's own space - its faces look {string.Join( "; ", ways.Take( 16 ) )}{(ways.Length > 16 ? $" and {ways.Length - 16} more ways" : "")}" );
         }

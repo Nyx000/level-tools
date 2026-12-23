@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+**Mesh**
+
+- New `mesh_boolean`: cut one mesh with another (`Subtract`), join two (`Union`) or keep only where they overlap (`Intersect`). It opens a doorway, window or arch in a wall that already exists. A cutter flush with the wall works, which leaves holes with the engine's own operation; the cut takes the wall's material and texture layout; and it is one undo step. It refuses what would leave a mesh with holes, such as most balls and a join of two flush sides.
+
 ## 1.3.0
 
 Installing needs no assembly references any more. If you added `Borealis.Slang` and `Borealis.Shaders` to your project for Level Tools, you can take them out.
