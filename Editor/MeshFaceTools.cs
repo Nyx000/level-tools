@@ -240,7 +240,7 @@ public static class MeshFaceTools
     /// Slice faces into a grid of cutsX by cutsY extra cuts, measured along each face's own corners. Works
     /// best on four-cornered faces. The user can undo this. Returns the resulting faces' indices, such as
     /// for mesh_extrude_faces to sink or raise a panel, and Cells: for each, the face it was cut From, its Row and Column, and its
-    /// Center (local). Columns count the parts cutsX makes and rows those cutsY makes, both from 0 at the low end of the
+    /// Center (local, the middle of its bounds). Columns count the parts cutsX makes and rows those cutsY makes, both from 0 at the low end of the
     /// object's x, y or z axis they run nearest, so on a block's side row 0 is the bottom one
     /// (the first 256; CellsTotal counts them all).
     /// </summary>
@@ -305,7 +305,7 @@ public static class MeshFaceTools
             // The bounds' middle: a neighbour's cuts can leave extra corners along one side, which pull the average off it
             var middle = BBox.FromPoints( mesh.GetFaceVertices( face ).Select( mesh.GetVertexPosition ) ).Center;
             var cell = grid.MinBy( x => x.Middle.Distance( middle ) );
-            return (object)new { face.Index, From = from.Index, cell.Row, cell.Column, Center = mesh.GetFaceCenter( face ) };
+            return (object)new { face.Index, From = from.Index, cell.Row, cell.Column, Center = middle };
         } ).ToArray();
     }
 

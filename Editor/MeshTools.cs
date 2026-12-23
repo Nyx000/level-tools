@@ -240,8 +240,8 @@ public static class MeshTools
     /// <summary>
     /// A mesh's faces, edges and vertices with the indices the other mesh tools take, plus its collision
     /// type, smoothing angle and local bounds. Positions, normals and bounds are in the object's local space, the space
-    /// every mesh edit tool works in, unless space is World. facing and inside list only what the edit tools that take them
-    /// would pick. For a group of meshes, summary gives one row each. An edge is listed by one of its two half-edge indices; either works.
+    /// every mesh edit tool works in, unless space is World. facing and inside list only one side or the
+    /// contents of a box; PickedTotals then counts all of those, past limit too, and is null without them. For a group of meshes, summary gives one row each. An edge is listed by one of its two half-edge indices; either works.
     /// Each edge lists the faces it borders, up to two and without repeats: one for an open edge, two otherwise;
     /// an edge on no face lists none and is open. Indices can have gaps after faces or vertices are removed.
     /// Each face also gives its texture projection as mesh_set_texture_params takes it; each vertex its paint
@@ -255,7 +255,7 @@ public static class MeshTools
     /// <param name="include">Which kinds to list: Faces, Edges, Vertices. Empty lists all three; one left out is null. A large mesh's full listing runs to hundreds of KB.</param>
     /// <param name="offset">How many of each kind to skip first, in listing order, to read a mesh over limit in pages: offset 0, then limit, and so on.</param>
     /// <param name="facing">List only one side: the faces that face this way, the edges of its rim that mesh_bevel_edges would round, and their vertices. up, down, +x, -x, +y, -y, all, or a direction 'x,y,z', always in the object's own space; within 5 degrees.</param>
-    /// <param name="inside">List only the faces and edges wholly in a box, given as two corners 'x,y,z;x,y,z', always in the object's own space; with facing, both apply.</param>
+    /// <param name="inside">List only the faces and edges wholly in a box, given as two corners 'x,y,z;x,y,z', always in the object's own space. On its own it lists every edge there, open ones and those on a flat surface too, which the edit tools' inside leaves out; with facing, both apply and only the rim is listed.</param>
     /// <param name="space">Local, or World for positions, face centres, normals and bounds in world space, as the trace tools and scene_tree give them. The edit tools take Local.</param>
     /// <param name="summary">One row per mesh at or under id instead: id, name, world bounds, face count, open edges and materials, with no listings. limit and offset page the rows. id can be a group with no mesh of its own.</param>
     [McpTool.ReadOnly( "mesh_get_info" )]
@@ -281,7 +281,8 @@ public static class MeshTools
         var (faces, edges, vertices) = (mesh.FaceHandles, Edges( mesh ), mesh.VertexHandles);
         if ( side is { } picked )
         {
-            var (on, rim) = (FacesOn( mesh, picked ), EdgesOn( mesh, picked ));
+            // A box alone is a question of what is there; the rim is for a side
+            var (on, rim) = (FacesOn( mesh, picked ), string.IsNullOrWhiteSpace( facing ) ? Edges( mesh ).Where( e => Within( mesh, picked, e ) ).ToArray() : EdgesOn( mesh, picked ));
             if ( on.Length + rim.Length == 0 )
                 throw NoneOn( mesh, picked );
             var corners = on.SelectMany( mesh.GetFaceVertices ).Concat( rim.SelectMany( e =>
@@ -300,6 +301,7 @@ public static class MeshTools
             component.Collision,
             component.SmoothingAngle,
             Mesh = Counts( mesh ),
+            PickedTotals = side is null ? (MeshCounts?)null : new MeshCounts( faces.Count(), vertices.Count(), edges.Count() ),
             Bounds = new { bounds.Mins, bounds.Maxs },
             Faces = !Listed( MeshPart.Faces ) ? null : faces.Skip( offset ).Take( limit ).Select( f =>
             {

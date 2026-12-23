@@ -51,7 +51,7 @@ public static class MeshSurfaceTools
     /// offset in texels and its scale in units per texel. Only the arguments you give change; each face
     /// keeps the rest of its own, except that scale without offset or axes scales the offset with it, so
     /// neighbours stay aligned. fit lays a texture out on each face as the editor's face tool does, for a poster, sign or panel; from
-    /// carries it on from another face, for a corner or joint. The user can undo this. Returns the id and how many faces it was given; mesh_get_info reads
+    /// carries it on from another face, for a corner or joint. The user can undo this. Returns the id and how many faces it was given, less any Skipped (see from); mesh_get_info reads
     /// the results. The engine derives
     /// axes, offset and scale again from the face's UVs on load, clone and any transform change, so mesh_get_info can
     /// later report other values that map the same.
@@ -65,8 +65,8 @@ public static class MeshSurfaceTools
     /// <param name="along">Axis of the object U follows, projected into each face, instead of uAxis and vAxis - for planks, beams and posts. Faces looking along it keep their own axes. Default changes nothing.</param>
     /// <param name="fit">Each face on its own. AlignToFace lays the axes in the face's plane, running down it on a wall, and AlignToGrid along the world's nearest axes, both back at offset 0 and scale 0.25 unless you give those too; on an object turned about z the texture then crosses its top and sloped faces askew, where along follows the object. Fit stretches the whole texture over the face; repeat tiles it. Center, Left, Right, Top and Bottom only move the texture, so its middle or that edge meets the face's. Fit and the moves keep each face's axes, or use along or the axes given.</param>
     /// <param name="repeat">With fit Fit: how many times the texture goes across and down the face, as 'u,v', such as '2,1'. Empty is once each way.</param>
-    /// <param name="from">A face whose texture carries on over the given faces, axes, scale and offset included, turned about the line where the two planes meet, so planks or bricks run round a corner unbroken. Give no other texture argument with it.</param>
-    /// <param name="fromId">Game object id of the mesh from is on, when it is another one, as where two walls meet. Empty is id's own.</param>
+    /// <param name="from">A face whose texture carries on over the given faces, axes, scale and offset included, turned about the line where the two planes meet, so planks or bricks run round a corner unbroken. A face looking directly away from it has no such line: given in faces it is refused, and with faces empty it is left as it is and counted in Skipped. Give no other texture argument with it.</param>
+    /// <param name="fromId">Game object id of the mesh from is on, when it is another one, as where two walls meet. It must be enabled. Empty is id's own.</param>
     [McpTool( "mesh_set_texture_params" )]
     public static object SetTextureParams( string id, int[] faces = null, string uAxis = "", string vAxis = "", string offset = "", string scale = "",
         TextureAlong along = TextureAlong.Default, TextureFit fit = TextureFit.None, string repeat = "", int from = -1, string fromId = "" )
@@ -87,7 +87,8 @@ public static class MeshSurfaceTools
                 throw new Exception( "fromId names a mesh but not its face - give from, a face index on it" );
             if ( !none )
                 throw new Exception( "from sets the axes, offset and scale - give it with no other texture argument, and change them in a call after" );
-            return CarryOn( component, session, handles, from, string.IsNullOrWhiteSpace( fromId ) ? component : ForRead( fromId ) );
+            // A disabled mesh may not know where it is, and axes and offset are in world space
+            return CarryOn( component, session, handles, from, string.IsNullOrWhiteSpace( fromId ) ? component : ForEdit( fromId ).Mesh, everyFace: faces is null or [] );
         }
 
         if ( none )
@@ -150,28 +151,34 @@ public static class MeshSurfaceTools
 
     // The engine's TextureWrapFromFace needs an edge both faces share, which two objects never have. Turning about the
     // line their planes meet in does the same there, since texture axes and offsets are in world space
-    static object CarryOn( MeshComponent component, Editor.SceneEditorSession session, HalfEdgeMesh.FaceHandle[] faces, int from, MeshComponent source )
+    static object CarryOn( MeshComponent component, Editor.SceneEditorSession session, HalfEdgeMesh.FaceHandle[] faces, int from, MeshComponent source, bool everyFace )
     {
         var start = Faces( source.Mesh, [from] )[0];
         if ( source == component )
             faces = faces.Where( f => f != start ).ToArray();
-        if ( faces.Length == 0 )
-            throw new Exception( $"Face {from} is the only face given - from carries its texture on to others" );
 
         source.Mesh.GetFaceTextureParameters( start, out var u, out var v, out var scale );
         if ( ((Vector3)u).IsNearlyZero() || ((Vector3)v).IsNearlyZero() || scale.x == 0 || scale.y == 0 )
             throw new Exception( $"Face {from} has no texture layout to carry on - set one with fit AlignToFace first" );
         var (normal, point) = PlaneOf( source.Mesh, start );
+        bool Parallel( Vector3 n ) => Vector3.Cross( normal, n ).Length < 0.01f;
+
+        // Every face of a closed block includes the opposite one, which nobody asked for by name
+        var asked = faces.Length;
+        if ( everyFace )
+            faces = faces.Where( f => PlaneOf( component.Mesh, f ).Normal is var n && !(Parallel( n ) && normal.Dot( n ) < 0) ).ToArray();
+        var skipped = asked - faces.Length;
+        if ( faces.Length == 0 )
+            throw new Exception( $"There is no face to carry face {from}'s texture on to - {(skipped > 0 ? "the others look directly away from it" : "it is the only one given")}" );
+
         var turns = faces.Select( f =>
         {
             var (n, p) = PlaneOf( component.Mesh, f );
-            if ( normal.Dot( n ) > 0.99999f )
-                return (Turn: Rotation.Identity, On: point);
-            var axis = Vector3.Cross( normal, n );
-            if ( axis.Length < 0.01f )
-                throw new Exception( $"Face {f.Index} faces directly away from face {from}, so their planes never meet and the texture has no corner to turn - carry it round by way of a face between them" );
+            if ( Parallel( n ) )
+                return normal.Dot( n ) > 0 ? (Turn: Rotation.Identity, On: point) : throw new Exception( $"Face {f.Index} faces directly away from face {from}, so their planes never meet and the texture has no corner to turn - carry it round by way of a face between them" );
 
             // The point on both planes nearest the source face's centre
+            var axis = Vector3.Cross( normal, n );
             var into = Vector3.Cross( axis, normal );
             return (Rotation.FromAxis( axis.Normal, MathF.Atan2( axis.Length, normal.Dot( n ) ) * 180 / MathF.PI ), point + into * ((p - point).Dot( n ) / into.Dot( n )));
         } ).ToArray();
@@ -188,7 +195,7 @@ public static class MeshSurfaceTools
             return 0;
         } );
 
-        return new { Id = component.GameObject.Id, Faces = faces.Length };
+        return new { Id = component.GameObject.Id, Faces = faces.Length, Skipped = skipped };
     }
 
     static (Vector3 Normal, Vector3 Point) PlaneOf( PolygonMesh mesh, FaceHandle face )

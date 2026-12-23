@@ -370,10 +370,15 @@ internal static class MeshEdit
 
         mesh.ComputeFaceNormal( a, out var normalA );
         mesh.ComputeFaceNormal( b, out var normalB );
-        mesh.GetEdgeVertices( e, out var from, out var to );
-        return normalA.Dot( normalB ) < Flat && (side.Facing is null || Looks( mesh, a, side.Facing ) != Looks( mesh, b, side.Facing ))
-            && (side.Inside is not { } box || box.Contains( mesh.GetVertexPosition( from ) ) && box.Contains( mesh.GetVertexPosition( to ) ));
+        return normalA.Dot( normalB ) < Flat && (side.Facing is null || Looks( mesh, a, side.Facing ) != Looks( mesh, b, side.Facing )) && Within( mesh, side, e );
     } ).ToArray();
+
+    /// <summary>Whether an edge lies wholly in a side's box, when it has one.</summary>
+    internal static bool Within( PolygonMesh mesh, Side side, HalfEdgeHandle e )
+    {
+        mesh.GetEdgeVertices( e, out var from, out var to );
+        return side.Inside is not { } box || box.Contains( mesh.GetVertexPosition( from ) ) && box.Contains( mesh.GetVertexPosition( to ) );
+    }
 
     /// <summary>The faces an edit works on: by index, or by side.</summary>
     internal static FaceHandle[] Faces( PolygonMesh mesh, int[] indices, string facing, string inside ) =>

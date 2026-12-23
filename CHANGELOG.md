@@ -7,9 +7,9 @@ Installing needs no assembly references any more. If you added `Borealis.Slang` 
 **Mesh**
 
 - `mesh_bevel_edges`, `mesh_extrude_faces` and `mesh_remove_faces` take a side in place of an index list: `facing` (up, down, +x, -x, +y, -y, all, or a direction) and `inside` (a box). "Bevel the top edges" is one call. They return what they worked on as `Picked`; a side that matches nothing is refused with the directions the mesh has.
-- `mesh_get_info`: `facing` and `inside` list what those tools would pick, `space` World gives world positions, and `summary` gives one row per mesh in a group.
+- `mesh_get_info`: `facing` lists what those tools would pick, `inside` alone everything in the box, open and flat edges too, and `PickedTotals` counts it past `limit`. `space` World gives world positions, and `summary` gives one row per mesh in a group.
 - `mesh_quad_slice_faces` returns `Cells`: each new face's source, row, column and centre.
-- `mesh_set_texture_params`: `fit` lays the texture out as the editor's face tool does, with `repeat` to tile it; `from` and `fromId` carry it on from another face, on another mesh too, so planks run round a corner unbroken.
+- `mesh_set_texture_params`: `fit` lays the texture out as the editor's face tool does, with `repeat` to tile it; `from` and `fromId` carry it on from another face, on another mesh too, so planks run round a corner unbroken. With no faces given, those looking directly away are left as they are and counted in `Skipped`.
 
 **Import**
 
