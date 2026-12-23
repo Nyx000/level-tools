@@ -18,9 +18,9 @@ Installing needs no assembly references any more. If you added `Borealis.Slang` 
 
 **Navmesh**
 
-- `navmesh_set_agent` also sets what the navmesh is built from: `generateLinks`, `excludeTags`, `includeTags`, `bounds` and `deferGeneration`. It rebuilds the navmesh over the next frames, after an undo or redo too, unless it is off or its generation is deferred.
+- `navmesh_set_agent` also sets what the navmesh is built from: `generateLinks`, `excludeTags`, `includeTags`, `bounds` and `deferGeneration`. It rebuilds the navmesh over the next frames, after an undo or redo too, unless it is off or its generation is deferred. It refuses what the engine would quietly cut down: a step above the height, a jump too wide for the radius, generated links above radius 166.
 - `navmesh_get_status` says which links the navmesh generated, where each link's ends meet it, and whether the bounds are custom.
-- `navmesh_create_link` warns about a drop that stock NPCs refuse or get stuck on: one that starts on a slope or inside something, is blocked before the edge, or comes down against a sill.
+- `navmesh_create_link` warns about a drop that stock NPCs refuse or get stuck on: one that starts on a slope or inside something, is blocked before or past the edge, has nowhere to land, or comes down against a sill. A two-way drop is checked from its higher end.
 - `navmesh_query_path` returns `StartOffset` and `EndOffset`, how far the path's ends are from the points given, and `Warnings` when one was moved further than the edge of the ground explains, or to another level.
 - Deprecated, still working in 1.3 and removed in a later release: `navmesh_create_agent` (use `add_component` with type `NavMeshAgent`, or `create_game_object` with that component; its `MaxSpeed` is the tool's `speed`) and `navmesh_set_defer_generation` (use `navmesh_set_agent` with `deferGeneration`).
 

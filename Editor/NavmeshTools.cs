@@ -137,7 +137,8 @@ public static class NavmeshTools
     /// between two points near the navmesh. The object sits at the midpoint. The user can undo this.
     /// Returns the new object's id and its link type. Warnings has a line for each end too far from the navmesh to
     /// connect to it, against the navmesh as built now, and for a drop one when an agent of the navmesh's size can't
-    /// leave its start (on a slope, inside something) or may stop short of its end (against a sill). It is null, not checked, when no navmesh is built or one is building.
+    /// leave its start (on a slope, inside something), has nowhere to land or may stop short of its end (against a sill);
+    /// a two-way drop is checked from its higher end. It is null, not checked, when no navmesh is built or one is building.
     /// </summary>
     /// <param name="start">Link start in world space as 'x,y,z'.</param>
     /// <param name="end">Link end in world space as 'x,y,z'.</param>
@@ -185,7 +186,13 @@ public static class NavmeshTools
         Vector3? Connected( Vector3 p ) => navMesh.GetClosestPoint( new BBox( p - reach, p + reach ) ) is { } hit && (hit - p).WithZ( 0 ).Length <= radius ? hit : null;
 
         if ( link.Type is not null && link.Type == NavMeshLinkType.Drop && Connected( start ) is { } from && Connected( end ) is { } to )
-            return from.z > to.z && DropFault( scene, from, to ) is { } fault ? [fault] : [];
+        {
+            // Upward an NPC takes it as a jump, so a two-way link given low end first is a drop the other way
+            var up = from.z < to.z;
+            if ( from.z == to.z || up && !link.IsBiDirectional || (up ? DropFault( scene, to, from ) : DropFault( scene, from, to )) is not { } fault )
+                return [];
+            return [up ? $"Going down, from end to start (so the two are swapped here): {fault}" : fault];
+        }
 
         return new[] { ("start", start), ("end", end) }.Where( e => Connected( e.Item2 ) is null )
             .Select( e => $"The {e.Item1} {e.Item2} has no navmesh within the link's ConnectionRadius of {radius}, so agents can't use it there; the closest is at {navMesh.GetClosestPoint( e.Item2, anywhere )} - move the end onto it (navmesh_sample_grid shows where it is), or run navmesh_generate if the ground there is new" )
@@ -199,15 +206,18 @@ public static class NavmeshTools
         var navMesh = scene.NavMesh;
         var (radius, step) = (navMesh.AgentRadius, navMesh.AgentStepSize);
 
+        // What every NPC is tagged; the project's rules say what it passes through, such as a ladder
+        string[] npc = ["npc"];
+
         // The skin keeps the box off a terrain's triangle edges, where the engine misreports StartedSolid
         const float skin = 0.05f;
         SceneTraceResult Body( Vector3 from, Vector3 to, float bottom = 1, float grow = -skin ) =>
             scene.Trace.Box( new BBox( new Vector3( -radius - grow, -radius - grow, bottom ), new Vector3( radius + grow, radius + grow, MathF.Max( navMesh.AgentHeight, 2 ) ) ), from, to )
-                .WithoutTags( "trigger" ).Run();
+                .WithCollisionRules( npc ).WithoutTags( "trigger" ).Run();
         static string Name( SceneTraceResult r ) => r.GameObject is { } go ? $"'{go.Name}'" : "something";
 
         // The navmesh floats up to a few units over the ground an NPC's body stands on
-        var ground = scene.Trace.Ray( start + Vector3.Up, start + Vector3.Down * (step + 4) ).WithoutTags( "trigger" ).Run();
+        var ground = scene.Trace.Ray( start + Vector3.Up, start + Vector3.Down * (step + 4) ).WithCollisionRules( npc ).WithoutTags( "trigger" ).Run();
         if ( ground.Hit ) start = ground.EndPosition + Vector3.Up * 0.2f;
 
         var stand = Body( start, start );
@@ -224,7 +234,9 @@ public static class NavmeshTools
         var under = -MathF.Max( step, 4 ) - 2;
         var edge = Body( outside, start, under );
         if ( edge.StartedSolid ) edge = Body( outside + direction * reach, start, under );
-        var departure = edge.Hit && !edge.StartedSolid ? (edge.EndPosition + direction * 2).WithZ( start.z ) : start;
+        if ( edge.StartedSolid )
+            return $"There is no clear space past the edge at the height of the ledge: {Name( edge )} is there, so stock NPCs refuse it - move the end further out, or clear {radius * 2:0.#} units beyond the edge";
+        var departure = edge.Hit ? (edge.EndPosition + direction * 2).WithZ( start.z ) : start;
         var across = Body( start, departure );
         if ( across.Hit )
         {
@@ -232,11 +244,21 @@ public static class NavmeshTools
             var up = Body( start, start + lift );
             across = up.Hit ? up : Body( start + lift, departure + lift );
         }
-        if ( edge.StartedSolid || across.Hit )
-            return $"{Name( across.Hit ? across : edge )} stands between the drop's start and the edge, so stock NPCs refuse it - move one of them";
+        if ( across.Hit )
+            return $"{Name( across )} stands between the drop's start and the edge, so stock NPCs refuse it - move one of them";
 
-        // Past the ledge the NPC lands that much further out
-        var landing = end + direction * MathF.Max( Vector3.Dot( departure - end, direction ), 0 );
+        // An NPC that clears the ledge only past the link's end lands that much further out, if it can stand there
+        var landing = end;
+        if ( Vector3.Dot( departure - end, direction ) is > 0 and var beyond )
+        {
+            var wanted = end + direction * beyond;
+            var extents = new Vector3( radius, radius, MathF.Max( step, 4 ) );
+            if ( navMesh.GetClosestPoint( new BBox( wanted - extents, wanted + extents ) ) is not { } point || point.Distance( end ) > reach
+                || Vector3.Dot( point - departure, direction ) < -0.1f || Body( point, point ).StartedSolid )
+                return $"An NPC only clears the ledge {beyond:0.#} units past the link's end, and there is no navmesh it fits on there, so stock NPCs refuse it - move the end out to walkable ground clear of the ledge";
+            landing = point;
+        }
+
         var fall = Body( landing.WithZ( start.z ), landing, grow: skin );
         return fall.StartedSolid || (fall.Hit && fall.EndPosition.z > landing.z + step)
             ? $"The drop comes down against {Name( fall )}, where an NPC whose NavigationLayer moves it kinematically can stop and give up - move the end {radius:0.#} units clear of it"
@@ -451,12 +473,12 @@ public static class NavmeshTools
     /// </summary>
     /// <param name="height">Agent height in units, at least 4: how much headroom walkable ground needs.</param>
     /// <param name="radius">Agent radius in units, 0 to 508: the gap kept from walls and edges.</param>
-    /// <param name="step">Tallest step it climbs, in units.</param>
+    /// <param name="step">Tallest step it climbs, in units, up to height.</param>
     /// <param name="maxSlope">Steepest slope it walks, 0 to 90 degrees.</param>
     /// <param name="maxDrop">Highest ledge a generated link drops off, in units.</param>
-    /// <param name="maxJumpDistance">Widest gap a generated link jumps, in units.</param>
+    /// <param name="maxJumpDistance">Widest gap a generated link jumps, in units, up to 1020 minus 4 times radius.</param>
     /// <param name="maxJumpHeight">Highest a generated link jumps up, in units.</param>
-    /// <param name="generateLinks">Whether the navmesh makes its own links: drops, jumps, and ladders from box triggers tagged 'ladder'. navmesh_get_status lists them once built; they aren't saved.</param>
+    /// <param name="generateLinks">Whether the navmesh makes its own links: drops, jumps, and ladders from box triggers tagged 'ladder'. navmesh_get_status lists them once built; they aren't saved. Needs a radius of 166 or less.</param>
     /// <param name="excludeTags">Leave out bodies with any of these tags; replaces the list, which is 'nonav' by default. An empty list leaves none out.</param>
     /// <param name="includeTags">Build only from bodies with one of these tags; replaces the list. An empty list takes all.</param>
     /// <param name="bounds">Build only inside this world box, its corners as 'x,y,z;x,y,z', or 'auto' to fit the geometry again.</param>
@@ -487,25 +509,33 @@ public static class NavmeshTools
         var before = AgentSettings.Of( navMesh );
         var after = new AgentSettings( height ?? before.Height, radius ?? before.Radius, step ?? before.Step, maxSlope ?? before.MaxSlope,
             maxDrop ?? before.MaxDrop, maxJumpDistance ?? before.MaxJumpDistance, maxJumpHeight ?? before.MaxJumpHeight,
-            generateLinks ?? before.GenerateLinks, TagsGiven( "excludeTags", excludeTags ) ?? before.ExcludeTags, TagsGiven( "includeTags", includeTags ) ?? before.IncludeTags,
+            generateLinks ?? before.GenerateLinks, excludeTags?.Select( ProjectTools.GameObjectTag ).ToArray() ?? before.ExcludeTags, includeTags?.Select( ProjectTools.GameObjectTag ).ToArray() ?? before.IncludeTags,
             string.IsNullOrWhiteSpace( bounds ) ? before.CustomBounds : BoundsGiven( bounds ), deferGeneration ?? before.DeferGeneration );
+
+        // What they come to together, where the engine builds with a lower step, a shorter jump or no links without a word
+        // (NavMesh.CreateSettings, CreateLinkSettings)
+        if ( (height ?? step) is not null && after.Step > after.Height )
+            throw new Exception( $"step {after.Step} is above height {after.Height}, the most the engine takes - lower step or raise height" );
+        var links = after.GenerateLinks && (generateLinks is not null || (radius ?? maxJumpDistance) is not null);
+        if ( links && after.Radius > 166 )
+            throw new Exception( $"radius {after.Radius} is too large for generateLinks: the engine makes none above 166 - lower radius or turn generateLinks off" );
+        var jump = MathF.Max( 1020 - 4 * after.Radius, 0 );
+        if ( (links || maxJumpDistance is not null) && after.MaxJumpDistance > jump )
+            throw new Exception( $"maxJumpDistance {after.MaxJumpDistance} is above {jump}, the most at radius {after.Radius} (1020 minus 4 times it) - lower one of them" );
+
+        // A tile on its own is built for the agent and links of the navmesh it goes into; only the tags are read each time
+        var tagsOnly = after == before with { ExcludeTags = after.ExcludeTags, IncludeTags = after.IncludeTags, DeferGeneration = after.DeferGeneration };
 
         after.Apply( navMesh );
         session.AddUndo( "NavMesh Agent", () => before.Apply( navMesh ), () => after.Apply( navMesh ) );
         session.HasUnsavedChanges = true;
 
         var next = !navMesh.IsEnabled ? "The navmesh is off - run navmesh_generate to build it with these settings"
-            : navMesh.DeferGeneration ? "Generation is deferred, so the tiles as built keep the old settings - run navmesh_generate_tile where they matter, or navmesh_generate for all of them"
+            : navMesh.DeferGeneration ? tagsOnly ? "Generation is deferred, so the tiles as built keep the old tags - run navmesh_generate_tile where they matter, or navmesh_generate for all of them"
+                : "Generation is deferred, so the navmesh keeps the old settings until all of it is rebuilt - run navmesh_generate"
             : "The navmesh rebuilds over the next frames, and the old one answers until then - run navmesh_generate to wait for the new one";
 
         return new { Before = before, After = after, navMesh.GenerateLinks, Next = next };
-    }
-
-    private static string[] TagsGiven( string name, string[] tags )
-    {
-        if ( tags?.FirstOrDefault( x => string.IsNullOrWhiteSpace( x ) || x.Any( char.IsWhiteSpace ) ) is { } bad )
-            throw new Exception( $"{name}: '{bad}' isn't a tag - give one word each, or an empty list for none" );
-        return tags;
     }
 
     // Null is automatic: the engine fits the box to the geometry
